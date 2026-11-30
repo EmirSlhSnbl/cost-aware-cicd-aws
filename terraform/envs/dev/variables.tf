@@ -40,3 +40,18 @@ variable "chaos_unhealthy" {
   type        = bool
   default     = false
 }
+
+variable "enable_storage" {
+  type    = bool
+  default = false
+}
+
+variable "enable_rds" {
+  type    = bool
+  default = false
+}
+
+variable "enable_alb" {
+  type    = bool
+  default = false
+}
