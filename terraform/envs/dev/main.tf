@@ -51,6 +51,7 @@ module "ecs" {
   app_port             = var.app_port
   desired_count        = var.desired_count
   environment          = var.chaos_unhealthy ? { CHAOS_UNHEALTHY = "1" } : {}
+  target_group_arn     = var.enable_alb ? module.alb[0].target_group_arn : null
 }
 
 module "storage" {

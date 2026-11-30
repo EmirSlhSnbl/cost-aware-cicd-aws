@@ -89,6 +89,9 @@ resource "aws_ecs_service" "app" {
   }
   wait_for_steady_state = true
 
+  # ALB bagliysa gorev saglikli olana kadar ALB kontrollerini bekle
+  health_check_grace_period_seconds = var.target_group_arn == null ? null : 30
+
   timeouts {
     create = "15m"
     update = "15m"
@@ -98,5 +101,14 @@ resource "aws_ecs_service" "app" {
     subnets          = var.subnet_ids
     security_groups  = [var.security_group_id]
     assign_public_ip = true
+  }
+
+  dynamic "load_balancer" {
+    for_each = var.target_group_arn == null ? [] : [var.target_group_arn]
+    content {
+      target_group_arn = load_balancer.value
+      container_name   = "app"
+      container_port   = var.app_port
+    }
   }
 }
