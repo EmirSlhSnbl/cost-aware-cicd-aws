@@ -52,3 +52,32 @@ module "ecs" {
   desired_count        = var.desired_count
   environment          = var.chaos_unhealthy ? { CHAOS_UNHEALTHY = "1" } : {}
 }
+
+module "storage" {
+  count  = var.enable_storage ? 1 : 0
+  source = "../../modules/storage"
+
+  name = local.name
+}
+
+module "rds" {
+  count  = var.enable_rds ? 1 : 0
+  source = "../../modules/rds"
+
+  name                  = local.name
+  vpc_id                = module.network.vpc_id
+  subnet_ids            = module.network.public_subnet_ids
+  app_security_group_id = module.network.app_security_group_id
+}
+
+module "alb" {
+  count  = var.enable_alb ? 1 : 0
+  source = "../../modules/alb"
+
+  name                  = local.name
+  vpc_id                = module.network.vpc_id
+  subnet_ids            = module.network.public_subnet_ids
+  app_security_group_id = module.network.app_security_group_id
+  app_port              = var.app_port
+  allowed_cidrs         = var.allowed_cidrs
+}
