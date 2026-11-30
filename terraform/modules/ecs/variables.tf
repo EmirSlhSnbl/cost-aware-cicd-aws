@@ -52,3 +52,9 @@ variable "environment" {
   type        = map(string)
   default     = {}
 }
+
+variable "target_group_arn" {
+  description = "ALB hedef grubu. null ise servis yuk dengeleyiciye baglanmaz."
+  type        = string
+  default     = null
+}
