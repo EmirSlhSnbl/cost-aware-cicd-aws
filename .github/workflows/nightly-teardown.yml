@@ -1,0 +1,83 @@
+name: Nightly teardown (dev)
+
+# Her gece dev ortamını yıkar, unutulan kaynak maliyet doğurmasın.
+# 23:30 (İstanbul) = 20:30 UTC. Demo günlerinde yıkmayı durdurmak için
+# Settings > Secrets and variables > Actions > Variables bölümünde
+# KEEP_DEV_UP = true tanımlayın; işiniz bitince silin.
+on:
+  schedule:
+    - cron: "30 20 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# deploy ve elle teardown ile aynı grup: aynı anda çalışmazlar, sıraya girerler.
+concurrency:
+  group: dev-environment
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: eu-central-1
+  TF_IN_AUTOMATION: "true"
+
+jobs:
+  nightly:
+    name: nightly-teardown
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main' && vars.KEEP_DEV_UP != 'true'
+    timeout-minutes: 30
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      MAIL_USERNAME: ${{ secrets.MAIL_USERNAME }}
+      MAIL_APP_PASSWORD: ${{ secrets.MAIL_APP_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.10.5"
+          terraform_wrapper: false
+
+      - name: Configure AWS credentials (OIDC, apply role)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_APPLY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Terraform init
+        working-directory: terraform/envs/dev
+        run: terraform init -input=false
+
+      - name: Count running resources
+        id: check
+        working-directory: terraform/envs/dev
+        run: |
+          COUNT=$(terraform state list 2>/dev/null | wc -l)
+          echo "count=${COUNT}" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Gece kapatma"
+            echo "Yıkılmadan önce yönetilen kaynak sayısı: **${COUNT}**"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Terraform destroy
+        if: steps.check.outputs.count != '0'
+        working-directory: terraform/envs/dev
+        run: terraform destroy -input=false -auto-approve -lock-timeout=5m
+
+      - name: Notify
+        if: always() && env.MAIL_USERNAME != '' && (job.status != 'success' || steps.check.outputs.count != '0')
+        env:
+          RESULT: ${{ job.status }}
+          COUNT: ${{ steps.check.outputs.count }}
+        run: |
+          SUBJECT="[FinOps Guard] NIGHTLY TEARDOWN ${RESULT}"
+          BODY="Nightly dev teardown: ${RESULT} (resources before: ${COUNT})
+          Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          printf 'From: FinOps Guard <%s>\nTo: %s\nSubject: %s\nContent-Type: text/plain; charset=utf-8\n\n%s\n' \
+            "$MAIL_USERNAME" "$MAIL_USERNAME" "$SUBJECT" "$BODY" \
+            | curl -fsS --ssl-reqd --url "smtps://smtp.gmail.com:465" \
+                --user "$MAIL_USERNAME:$MAIL_APP_PASSWORD" \
+                --mail-from "$MAIL_USERNAME" --mail-rcpt "$MAIL_USERNAME" -T -
