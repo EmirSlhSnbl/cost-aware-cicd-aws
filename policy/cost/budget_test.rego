@@ -1,7 +1,8 @@
 package finops.cost
+
 import rego.v1
 
-# Yapılandırma data.* altında gelir; testlerde "with data.<anahtar> as ..." kullanılır.
+# Not: Yapılandırma data.* altında gelir; testlerde "with data.<anahtar> as ..." kullanılır.
 
 test_under_limit_passes if {
 	count(deny) == 0 with input as {"totalMonthlyCost": "11.0", "pastTotalMonthlyCost": "11.0"}
@@ -92,4 +93,37 @@ test_garbage_cost_fails_closed if {
 
 test_numeric_cost_supported if {
 	count(deny) == 1 with input as {"totalMonthlyCost": 245}
+}
+
+test_gate_max_uses_larger_value if {
+	count(deny) == 1 with input as {"totalMonthlyCost": "20", "p90MonthlyCost": "40"}
+		with data.budget as {"gate": "max"}
+	count(deny) == 1 with input as {"totalMonthlyCost": "40", "p90MonthlyCost": "20"}
+		with data.budget as {"gate": "max"}
+	count(deny) == 0 with input as {"totalMonthlyCost": "20", "p90MonthlyCost": "25"}
+		with data.budget as {"gate": "max"}
+}
+
+test_gate_p90_ignores_total if {
+	count(deny) == 0 with input as {"totalMonthlyCost": "245", "p90MonthlyCost": "12"}
+		with data.budget as {"gate": "p90"}
+}
+
+test_gate_p90_without_p90_fails_closed if {
+	count(deny) == 1 with input as {"totalMonthlyCost": "5"}
+		with data.budget as {"gate": "p90"}
+}
+
+test_gate_max_without_p90_fails_closed if {
+	count(deny) == 1 with input as {"totalMonthlyCost": "5"}
+		with data.budget as {"gate": "max"}
+}
+
+test_invalid_gate_fails_closed if {
+	count(deny) == 1 with input as {"totalMonthlyCost": "5", "p90MonthlyCost": "5"}
+		with data.budget as {"gate": "bilinmeyen"}
+}
+
+test_default_gate_ignores_p90 if {
+	count(deny) == 0 with input as {"totalMonthlyCost": "10", "p90MonthlyCost": "999"}
 }

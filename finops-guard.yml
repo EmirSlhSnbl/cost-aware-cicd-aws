@@ -11,6 +11,7 @@ budget:
   monthly_usd: 30        # aylık tavan (profildeki değeri ezer)
   mode: block            # block = merge'i engelle, warn = yalnızca uyar
   warn_at_percent: 80    # tavanın %80'inde uyarı ver
+  gate: max              # kapıda hangi tutar: total (Infracost) | p90 (model) | max (büyüğü)
 
 # Ortama özel değerler (budget'ı ezer)
 environments:
@@ -19,3 +20,6 @@ environments:
 
 rules:
   max_increase_percent: 0   # tek PR'ın izin verilen artışı (%). 0 = kapalı
+
+forecast:
+  other_headroom_percent: 10   # ALB/RDS gibi 7/24 çalışan kalemlere eklenen pay

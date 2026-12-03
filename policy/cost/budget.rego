@@ -1,7 +1,13 @@
 package finops.cost
+
 import rego.v1
 
+# ------------------------------------------------------------------
+# FinOps Guard: yapılandırılabilir maliyet politikası.
+# Sayılar bu dosyada değil, finops-guard.yml içindedir (data.* olarak gelir).
 # Öncelik: environments[ortam] > budget > profil > yerleşik varsayılan
+# ------------------------------------------------------------------
+
 profiles := {
 	"solo": {"monthly_usd": 30, "mode": "block"},
 	"startup": {"monthly_usd": 150, "mode": "block"},
@@ -36,43 +42,35 @@ default max_increase := 0
 
 max_increase := data.rules.max_increase_percent
 
-# --- Sayı doğrulama yardımcıları ---
-_is_valid_number(val) if {
-	is_number(val)
-}
-
-_is_valid_number(val) if {
-	is_string(val)
-	regex.match(`^-?\d+(\.\d+)?$`, trim_space(val))
-}
-
 # --- Infracost çıktısı (fail-closed: okunamazsa reddet) ---
-default total := null
-
-# Not: OPA'da to_number(null) sessizce 0 döner, geçersiz string ise hata fırlatır.
-
-total := to_number(trim_space(input.totalMonthlyCost)) if {
-	is_string(input.totalMonthlyCost)
-	_is_valid_number(input.totalMonthlyCost)
-}
+# Not: OPA'da to_number(null) sessizce 0 döner. Bu yüzden türü açıkça denetliyoruz.
+total := to_number(input.totalMonthlyCost) if is_string(input.totalMonthlyCost)
 
 total := input.totalMonthlyCost if is_number(input.totalMonthlyCost)
 
-default past := 0
+# Kapıda hangi tutar karşılaştırılsın? total (Infracost) | p90 (model) | max (ikisinden büyüğü)
+default gate := "total"
 
-past := to_number(trim_space(input.pastTotalMonthlyCost)) if {
-	is_string(input.pastTotalMonthlyCost)
-	_is_valid_number(input.pastTotalMonthlyCost)
-}
+gate := data.budget.gate
 
-past := input.pastTotalMonthlyCost if is_number(input.pastTotalMonthlyCost)
+p90 := to_number(input.p90MonthlyCost) if is_string(input.p90MonthlyCost)
+
+p90 := input.p90MonthlyCost if is_number(input.p90MonthlyCost)
+
+cost := total if gate == "total"
+
+cost := p90 if gate == "p90"
+
+cost := max([total, p90]) if gate == "max"
+
+past := to_number(object.get(input, "pastTotalMonthlyCost", "0"))
 
 # --- İhlaller ---
 violations contains msg if {
-	total > limit
+	cost > limit
 	msg := sprintf(
-		"Aylık tahmini maliyet %v $, '%s' ortamı için sınır %v $ (profil: %s)",
-		[total, env_name, limit, profile_name],
+		"Aylık tahmini maliyet %v $ (ölçüt: %s), '%s' ortamı için sınır %v $ (profil: %s)",
+		[cost, gate, env_name, limit, profile_name],
 	)
 }
 
@@ -85,7 +83,13 @@ violations contains msg if {
 }
 
 violations contains "Infracost çıktısında totalMonthlyCost okunamadı" if {
-	not is_number(total)
+	not total
+}
+
+violations contains msg if {
+	total
+	not cost
+	msg := sprintf("Maliyet ölçütü '%s' için gereken değer okunamadı (p90MonthlyCost eksik ya da gate geçersiz)", [gate])
 }
 
 # --- Mod: block ise deny, değilse warn ---
@@ -102,9 +106,9 @@ warn contains msg if {
 # Sınıra yaklaşma uyarısı (ihlal yokken)
 warn contains msg if {
 	count(violations) == 0
-	total > (limit * warn_pct) / 100
+	cost > (limit * warn_pct) / 100
 	msg := sprintf(
 		"Maliyet sınırın %%%v'ine yaklaştı: %v $ / %v $",
-		[warn_pct, total, limit],
+		[warn_pct, cost, limit],
 	)
 }

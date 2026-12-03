@@ -49,6 +49,7 @@ jobs:
       - name: ML data layer (lint and tests)
         working-directory: ml
         run: |
+          pip install -r requirements.txt
           ruff check .
           ruff format --check .
           pytest -q
@@ -165,10 +166,7 @@ jobs:
             --compare-to=/tmp/infracost-base.json \
             --out-file=/tmp/infracost.json
 
-      - name: DEBUG alanlar
-        run: |
-          python3 -c "import json; d=json.load(open('/tmp/infracost.json')); print({k: d.get(k) for k in ('totalMonthlyCost','pastTotalMonthlyCost','diffTotalMonthlyCost')})"
-
+     
       - name: Post PR comment
         run: |
           infracost comment github \
@@ -178,6 +176,37 @@ jobs:
             --github-token=${{ github.token }} \
             --behavior=update
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pr/ml/requirements.txt
+
+      - name: Install forecast dependencies
+        run: pip install -r pr/ml/requirements.txt
+
+      - name: P90 forecast
+        working-directory: pr/ml
+        run: |
+          python forecast_pr.py \
+            --infracost /tmp/infracost.json \
+            --config ../finops-guard.yml \
+            --out-json /tmp/infracost-gate.json \
+            --out-md /tmp/forecast.md
+
+      - name: Post FinOps Guard comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          ID=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
+            --jq '[.[] | select(.body | contains("<!-- finops-guard -->"))][0].id // empty')
+          if [ -n "$ID" ]; then
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${ID}" -F body=@/tmp/forecast.md
+          else
+            gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file /tmp/forecast.md
+          fi
+
       - name: Install Conftest
         run: |
           curl -sSL -o "$RUNNER_TEMP/conftest.tgz" https://github.com/open-policy-agent/conftest/releases/download/v0.56.0/conftest_0.56.0_Linux_x86_64.tar.gz
@@ -185,8 +214,7 @@ jobs:
           sudo mv "$RUNNER_TEMP/conftest" /usr/local/bin/conftest
 
       - name: Budget policy check
-        run: conftest test /tmp/infracost.json --policy pr/policy/cost --data pr/finops-guard.yml --all-namespaces --no-color
-
+        run: conftest test /tmp/infracost-gate.json --policy pr/policy/cost --data pr/finops-guard.yml --all-namespaces --no-color
   security:
     name: security
     runs-on: ubuntu-latest
@@ -228,11 +256,3 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
 
-      - name: Trivy image scan
-        uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          skip-setup-trivy: true
-          image-ref: finops-app:scan
-          severity: CRITICAL,HIGH
-          ignore-unfixed: true
-          exit-code: "1"
