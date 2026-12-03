@@ -44,7 +44,13 @@ max_increase := data.rules.max_increase_percent
 
 # --- Infracost çıktısı (fail-closed: okunamazsa reddet) ---
 # Not: OPA'da to_number(null) sessizce 0 döner. Bu yüzden türü açıkça denetliyoruz.
-total := to_number(input.totalMonthlyCost) if is_string(input.totalMonthlyCost)
+# Yalnızca sayıya benzeyen metinler kabul edilir; to_number("abc") Conftest'te hata fırlatır.
+is_numeric_text(x) if {
+	is_string(x)
+	regex.match(`^[0-9]+(\.[0-9]+)?$`, x)
+}
+
+total := to_number(input.totalMonthlyCost) if is_numeric_text(input.totalMonthlyCost)
 
 total := input.totalMonthlyCost if is_number(input.totalMonthlyCost)
 
@@ -53,7 +59,7 @@ default gate := "total"
 
 gate := data.budget.gate
 
-p90 := to_number(input.p90MonthlyCost) if is_string(input.p90MonthlyCost)
+p90 := to_number(input.p90MonthlyCost) if is_numeric_text(input.p90MonthlyCost)
 
 p90 := input.p90MonthlyCost if is_number(input.p90MonthlyCost)
 
@@ -63,8 +69,13 @@ cost := p90 if gate == "p90"
 
 cost := max([total, p90]) if gate == "max"
 
-past := to_number(object.get(input, "pastTotalMonthlyCost", "0"))
+default past := 0
 
+past := to_number(input.pastTotalMonthlyCost) if is_numeric_text(input.pastTotalMonthlyCost)
+
+past := input.pastTotalMonthlyCost if is_number(input.pastTotalMonthlyCost)
+
+# --- İhlaller ---
 # --- İhlaller ---
 violations contains msg if {
 	cost > limit
