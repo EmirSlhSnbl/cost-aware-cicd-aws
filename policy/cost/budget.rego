@@ -81,8 +81,7 @@ violations contains msg if {
 	cost > limit
 	msg := sprintf(
 		"Aylık tahmini maliyet %v $ (ölçüt: %s), '%s' ortamı için sınır %v $ (profil: %s)",
-		[cost, gate, env_name, limit, profile_name],
-	)
+		[round(cost * 100) / 100, gate, env_name, limit, profile_name],	)
 }
 
 violations contains msg if {
@@ -120,6 +119,5 @@ warn contains msg if {
 	cost > (limit * warn_pct) / 100
 	msg := sprintf(
 		"Maliyet sınırın %%%v'ine yaklaştı: %v $ / %v $",
-		[warn_pct, cost, limit],
-	)
+		[warn_pct, round(cost * 100) / 100, limit],	)
 }
