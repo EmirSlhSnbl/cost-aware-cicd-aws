@@ -23,3 +23,9 @@ rules:
 
 forecast:
   other_headroom_percent: 10   # ALB/RDS gibi 7/24 çalışan kalemlere eklenen pay
+
+
+# Kaynak tipi korumaları (varsayılan yasak listesi: policy/terraform/forbidden.rego)
+guardrails:
+  allowed_resource_types: []      # yasaktan çıkarılacak tipler. Örnek: [aws_lb]
+  forbidden_resource_types: []    # ek olarak yasaklanacak tipler

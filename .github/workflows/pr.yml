@@ -116,8 +116,7 @@ jobs:
         run: terraform show -json tfplan > "$RUNNER_TEMP/plan.json"
 
       - name: Policy check (plan)
-        run: conftest test "$RUNNER_TEMP/plan.json" --policy "$GITHUB_WORKSPACE/policy/terraform" --all-namespaces --no-color
-
+        run: conftest test "$RUNNER_TEMP/plan.json" --policy "$GITHUB_WORKSPACE/policy/terraform" --data "$GITHUB_WORKSPACE/finops-guard.yml" --all-namespaces --no-color
       - name: Show plan in job summary
         if: always()
         run: |
