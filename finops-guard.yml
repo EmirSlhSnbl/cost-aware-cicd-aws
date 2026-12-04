@@ -27,5 +27,5 @@ forecast:
 
 # Kaynak tipi korumaları (varsayılan yasak listesi: policy/terraform/forbidden.rego)
 guardrails:
-  allowed_resource_types: []      # yasaktan çıkarılacak tipler. Örnek: [aws_lb]
+  allowed_resource_types: [aws_lb]      # yasaktan çıkarılacak tipler. Örnek: [aws_lb]
   forbidden_resource_types: []    # ek olarak yasaklanacak tipler
