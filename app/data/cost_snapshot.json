@@ -1,0 +1,27 @@
+{
+  "generated_at": "2026-12-05 07:17 UTC",
+  "source": "sample",
+  "environment": "dev",
+  "profile": "solo",
+  "static_total": 10.36,
+  "p90": 4.76,
+  "fargate_ratio": 0.46,
+  "method": "ratio-quantile (Fargate) + headroom (other)",
+  "limit": 30,
+  "mode": "block",
+  "gate": "max",
+  "warn_at_percent": 80,
+  "resources": [
+    {
+      "name": "module.ecs.aws_ecs_service.app",
+      "type": "aws_ecs_service",
+      "cost": 10.36
+    }
+  ],
+  "tips": [
+    {
+      "text": "Fargate servisi (module.ecs.aws_ecs_service.app) dev ortamında mesai dışında kapatılabilir",
+      "saving": 7.237808219178082
+    }
+  ]
+}
