@@ -1,0 +1,23 @@
+.meta{color:#5b6877;font-size:.9rem}
+.big{font-size:1.8rem;font-weight:700;margin:.25rem 0}
+.big span{font-size:1rem;font-weight:400;color:#5b6877}
+.badge{display:inline-block;padding:.1rem .5rem;border-radius:999px;font-size:.75rem;font-weight:700;margin-left:.5rem}
+.badge.sample{background:#fde68a;color:#78350f}
+.gauge{margin-bottom:1rem}
+.bar,.mini{appearance:none;-webkit-appearance:none;border:0;border-radius:999px;overflow:hidden;background:#e5e9ee;color:#0f766e}
+.bar{display:block;width:100%;height:14px}
+.mini{width:100px;height:8px}
+.bar::-webkit-progress-bar,.mini::-webkit-progress-bar{background:#e5e9ee}
+.bar::-webkit-progress-value,.mini::-webkit-progress-value{background:#0f766e}
+.bar::-moz-progress-bar,.mini::-moz-progress-bar{background:#0f766e}
+.gauge.warn .bar::-webkit-progress-value{background:#d97706}
+.gauge.warn .bar::-moz-progress-bar{background:#d97706}
+.gauge.over .bar::-webkit-progress-value{background:#b91c1c}
+.gauge.over .bar::-moz-progress-bar{background:#b91c1c}
+.note{color:#b91c1c;font-weight:600}
+section.card{margin-bottom:1rem}
+section.grid{margin-bottom:1rem}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:.4rem .5rem;border-bottom:1px solid #e5e9ee;vertical-align:middle}
+th.num,td.num{text-align:right}
+code{background:#eef1f5;padding:.05rem .3rem;border-radius:4px}

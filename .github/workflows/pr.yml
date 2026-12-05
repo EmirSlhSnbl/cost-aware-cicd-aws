@@ -34,8 +34,7 @@ jobs:
 
       - name: Test (coverage gate)
         working-directory: app
-        run: pytest --cov=main --cov=shop --cov-fail-under=90 -q
-
+        run: pytest --cov=main --cov=shop --cov=admin --cov-fail-under=90 -q
       - name: Build Docker image
         run: docker build --no-cache -t finops-app:scan ./app
       - name: Container smoke test

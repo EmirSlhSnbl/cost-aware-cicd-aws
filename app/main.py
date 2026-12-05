@@ -11,6 +11,8 @@ import os
 import sys
 import time
 
+
+from admin import bp as admin_bp
 from flask import Flask, g, jsonify, request
 from shop import bp as shop_bp
 
@@ -49,6 +51,7 @@ def _build_logger() -> logging.Logger:
 logger = _build_logger()
 app = Flask(__name__)
 app.register_blueprint(shop_bp)
+app.register_blueprint(admin_bp)
 
 
 @app.before_request

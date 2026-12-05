@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Maliyet panosu · Kitap Durağı{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('shop.static', filename='admin.css') }}">
+<h1>Maliyet panosu</h1>
+{% if view is none %}
+<div class="card">
+  <p>Henüz maliyet verisi yok.</p>
+  <p>Anlık görüntü <code>ml/make_snapshot.py</code> ile üretilir (CI bunu her dağıtımda çalıştırır).</p>
+</div>
+{% else %}
+<p class="meta">
+  Ortam: <strong>{{ view.environment }}</strong> · Profil: <strong>{{ view.profile }}</strong> ·
+  Güncelleme: {{ view.generated_at }}
+  {% if view.is_sample %}<span class="badge sample">ÖRNEK VERİ</span>{% endif %}
+</p>
+
+<section class="card gauge {{ view.status }}">
+  <h2>Aylık bütçe</h2>
+  <progress class="bar" max="100" value="{{ '%.1f'|format(view.bar) }}"></progress>  <p class="big">{{ '%.2f'|format(view.cost) }} $ <span>/ {{ '%.2f'|format(view.limit) }} $ (%{{ '%.0f'|format(view.percent) }})</span></p>
+  <p class="meta">Kapı ölçütü: <code>{{ view.gate }}</code> · Mod: <code>{{ view.mode }}</code></p>
+  {% if view.status == 'over' %}<p class="note">Sınır aşıldı: yeni PR'lar bütçe kapısında {% if view.mode == 'block' %}engellenir{% else %}uyarı alır{% endif %}.</p>{% endif %}
+</section>
+
+<section class="grid">
+  <div class="card"><h3>Infracost (statik)</h3><p class="big">{{ '%.2f'|format(view.static) }} $</p><p class="meta">7/24 açık varsayımı</p></div>
+  <div class="card"><h3>P90 üst sınır</h3><p class="big">{{ '%.2f'|format(view.p90) }} $</p><p class="meta">Benzetim verisiyle kalibre edilmiştir</p></div>
+</section>
+
+<section class="card">
+  <h2>Kaynak dağılımı</h2>
+  <table>
+    <thead><tr><th>Kaynak</th><th>Tip</th><th class="num">$/ay</th><th>Pay</th></tr></thead>
+    <tbody>
+    {% for r in view.resources %}
+      <tr>
+        <td>{{ r.name }}</td><td><code>{{ r.type }}</code></td>
+        <td class="num">{{ '%.2f'|format(r.cost) }}</td>
+        <td><progress class="mini" max="100" value="{{ '%.0f'|format(r.share) }}"></progress></td>      </tr>
+    {% else %}
+      <tr><td colspan="4">Kaynak bilgisi yok.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section class="card">
+  <h2>Tasarruf fikirleri</h2>
+  {% if view.tips %}
+  <ul>{% for t in view.tips %}<li>{{ t.text }}: yaklaşık <strong>{{ '%.2f'|format(t.saving) }} $/ay</strong></li>{% endfor %}</ul>
+  {% else %}<p>Şu an önerilecek bir tasarruf yok.</p>{% endif %}
+  <p class="meta">Kural tabanlı, yaklaşık değerlerdir.</p>
+</section>
+{% endif %}
+{% endblock %}
