@@ -84,6 +84,34 @@ jobs:
         id: ecr
         uses: aws-actions/amazon-ecr-login@v2
 
+      # Bu anlik goruntu yalnizca /admin panosu icindir; basarisiz olursa dagitimi DURDURMAZ.
+      - name: Setup Infracost
+        id: infracost_setup
+        continue-on-error: true
+        uses: infracost/actions/setup@v3
+        with:
+          api-key: ${{ secrets.INFRACOST_API_KEY }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build cost snapshot for /admin (optional)
+        if: steps.infracost_setup.outcome == 'success'
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          # tfvars guvenlik icin desired_count=0 tutar, dagitim ise 1 ile calisir: ayni seyi fiyatla.
+          trap 'rm -f "$TF_DIR/zz-ci.auto.tfvars"' EXIT
+          printf 'desired_count = 1\n' > "$TF_DIR/zz-ci.auto.tfvars"
+          infracost breakdown --path "$TF_DIR" --format json --out-file /tmp/infracost.json
+          jq -e '(.totalMonthlyCost | tonumber) > 0' /tmp/infracost.json > /dev/null
+          pip install -q -r ml/requirements.txt
+          python ml/make_snapshot.py \
+            --infracost /tmp/infracost.json \
+            --config finops-guard.yml \
+            --out app/data/cost_snapshot.json
+
       - name: Build and push the image
         working-directory: ${{ env.TF_DIR }}
         env:
