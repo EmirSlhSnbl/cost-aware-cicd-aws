@@ -1,61 +1,50 @@
-# FinOps Guard — Yerel n8n Orkestrasyonu (Ücretsiz)
+# FinOps Guard — Yerel n8n Telegram FinOps Botu (Ücretsiz)
 
-Bu klasör, FinOps Guard'a **insan onaylı (Human-in-the-Loop)** otomasyon ve günlük özet bildirimleri ekleyen, tamamen ücretsiz ve yerel Docker üzerinde çalışan **n8n Community Edition** yapılandırmasını ve iki iş akışını içerir.
+Bu klasör, FinOps Guard için **sıfır maliyetli (\$0)**, tünelsiz/ngrok'suz, yerel Docker üzerinde çalışan **n8n Community Edition** yapılandırmasını ve tek birleşik Telegram bildirim/komut iş akışını ([telegram-finops-bot.json](telegram-finops-bot.json)) içerir.
 
-> **Kapsam Notu (Rapor / Jüri İçin):** Bu entegrasyon yerel Docker üzerinde çalışan bir orkestrasyon prototipidir. Onay bağlantısı (`localhost:5678`) yalnızca n8n konteyneri çalışan makinede geçerlidir; dışa açılacaksa ters vekil/tünel arkasında TLS + güçlü token ile korunmalıdır.
+> **Kapsam Notu (Rapor / Jüri İçin):** Bu bot tamamen **salt-okunur** olarak çalışır (AWS anahtarı veya GitHub yazma yetkisi gerektirmez). İşlem geçmişi ve maliyet özetleri GitHub Actions koşuları, PR `<!-- finops-guard -->` Infracost/P90 yorumları ve `/admin` `cost_snapshot.json` üzerinden ücretsiz okunur.
 
 ---
 
-## İçerdiği İki Akış
+## Otomatik Bildirim Takvimi
 
-| Dosya | Tetikleyici | Ne Yapar? |
+| Zamanlama | Rapor | Neden Değerli? |
 |---|---|---|
-| **[sabah-bakisi.json](sabah-bakisi.json)** | Her sabah `09:00` (İstanbul) + Elle Çalıştır | GitHub Actions son 24 saat koşularını çeker; başarısız PR/bütçe engeli, dağıtım hatası veya başarısız gece yıkımı (`nightly-teardown`) varsa ücretsiz **Telegram** bildirimi gönderir. Sorun yoksa sessiz kalır. |
-| **[onayli-teardown.json](onayli-teardown.json)** | Webhook (`GET /webhook/finops-teardown`) | Token doğrulaması (**fail-closed**: `TEARDOWN_APPROVAL_TOKEN` boşsa veya yanlışsa HTTP 403) + **iki aşamalı onay sayfası** (link önizleme botlarının yanlışlıkla yıkım başlatmasını önler). Onay düğmesine basılınca GitHub API üzerinden `teardown.yml` iş akışını `confirm=destroy` ile tetikler ve isteğe bağlı Telegram teyidi yollar. |
+| **Her gece `01:00`** (İstanbul) | Son 24 Saat + Gece Yıkımı Teyidi | `23:30` `nightly-teardown.yml` koşusunun başarıyla bitip AWS `dev` ortamını temizlediğini teyit eder; başarısızsa uyarır. |
+| **Her Pazartesi `09:00`** | Haftalık Rapor (Son 7 Gün) | Pazartesiden Pazartesiye toplam işlem, başarı oranı, engellenen PR sayısı ve önlenen potansiyel maliyet. |
+| **Her ayın 1'i `09:05`** | Aylık Değerlendirme (Son 30 Gün) | Aylık genel FinOps özeti ve `/admin` bütçe doluluk oranı. |
+| **Her 15 dakikada bir** | Proaktif Kritik Hata İzleyici *(Watchdog)* | Yalnızca **yeni** bir hata oluştuğunda (bütçe/PR kapısı engeli, dağıtım rollback'i veya gece yıkımı hatası) doğrudan GitHub bağlantısıyla anlık uyarı gönderir; aynı hatayı asla tekrarlamaz. |
 
 ---
 
-## 3 Dakikada Kurulum (Windows / PowerShell)
+## İnteraktif Telegram Komutları
 
-1. **Ortam dosyasını oluşturun (`n8n/.env` git'e girmez):**
+Bot `getUpdates` polling (10 sn) ile yalnızca kendi `TELEGRAM_CHAT_ID` sohbetinden gelen komutlara yanıt verir:
+
+- `/durum` — Genel sağlık rozeti, son dağıtım, 23:30 gece yıkımı teyidi ve anlık bütçe doluluk oranı
+- `/24s` *(veya `/gunluk`)* — Son 24 saat raporu + başarısız koşu bağlantıları
+- `/hafta` *(veya `/7g`)* — Son 7 gün (haftalık) raporu
+- `/ay` *(veya `/30g`)* — Son 30 gün (aylık) raporu
+- `/ozet` — 24s / 7g / 30g üç dönem birleşik özet
+- `/yardim` *(veya `/start`)* — Komut ve takvim listesi
+
+---
+
+## 2 Dakikada Kurulum (Windows / PowerShell)
+
+1. **`@BotFather`** ile ücretsiz bot açıp `TELEGRAM_BOT_TOKEN` alın, bota `/start` yazın ve `https://api.telegram.org/bot<TOKEN>/getUpdates` üzerinden `TELEGRAM_CHAT_ID` numaranızı öğrenin.
+2. `n8n/.env` dosyasını oluşturup doldurun (`n8n/.env` `.gitignore` ile engellidir):
    ```powershell
    cd n8n
    Copy-Item .env.example .env
+   # TELEGRAM_BOT_TOKEN ve TELEGRAM_CHAT_ID alanlarını doldurun
+   docker compose up -d --force-recreate
    ```
-   `n8n/.env` dosyasını açıp doldurun:
-   - `TEARDOWN_APPROVAL_TOKEN`: Güçlü rastgele bir metin (ör. PowerShell'de `[Guid]::NewGuid().ToString("N")`).
-   - `GITHUB_TOKEN`: Yalnızca **Onaylı Teardown** için gerekir (`GitHub → Settings → Developer settings → Fine-grained tokens → sadece bu depo → Actions: Read and write`). *Sabah Bakışı* herkese açık depoda token olmadan da çalışır.
-   - `TELEGRAM_BOT_TOKEN` & `TELEGRAM_CHAT_ID`: İsteğe bağlı; ücretsiz Telegram bildirimi için `@BotFather` ile bot açıp doldurabilirsiniz.
-
-2. **n8n'i başlatın (yalnızca `127.0.0.1:5678`):**
-   ```powershell
-   docker compose up -d
-   ```
-   Tarayıcıda `http://127.0.0.1:5678` adresini açıp ücretsiz yerel kurulum ekranını tamamlayın.
-
-3. **Akışları içe aktarın:**
-   - n8n arayüzünde **Workflows → Create Workflow → (sağ üst ⋮ menü) → Import from File** yoluyla önce `sabah-bakisi.json`, sonra `onayli-teardown.json` dosyasını seçip **Save** edin.
-   - Akış JSON'larında hiçbir sabit parola veya credential ID bulunmaz; tüm değerler Docker ortam değişkenlerinden (`$env.*`) okunur.
-
----
-
-## Canlı Test / Jüri Demosu
-
-1. **Sabah Bakışı:** `FinOps Guard — Sabah Bakışı` akışını açıp **Execute workflow** düğmesine basın → GitHub Actions koşularının çekilip son 24 saatin analiz edildiğini canlı gösterin.
-2. **Onaylı Teardown:** `FinOps Guard — Onaylı Teardown` akışını **Active** yapın ve tarayıcıda şu 3 senaryoyu gösterin:
-   - **Yetkisiz istek:** `http://localhost:5678/webhook/finops-teardown` → **HTTP 403 Yetkisiz Erişim** (fail-closed kanıtı).
-   - **İki aşamalı onay sayfası:** `http://localhost:5678/webhook/finops-teardown?token=<TOKEN>` → Kırmızı onay düğmeli güvenli HTML sayfası (henüz hiçbir şey silmez).
-   - **Onay sonrası tetikleme:** Düğmeye tıklayın → `teardown.yml` (`confirm=destroy`) GitHub Actions'ta otomatik başlar.
+3. `http://127.0.0.1:5678` adresinde **Import from File...** ile `n8n/telegram-finops-bot.json` dosyasını içeri aktarın, **Save** edip **Publish / Active** yapın.
+4. Eski bir akış (varsa) yüklüyse n8n arayüzünden silebilirsiniz; tek bu akış tüm zamanlı raporları ve komutları kapsar.
 
 ## Güvenlik ve Sır Kontrolü
 
-- `n8n/.env` dosyası kök `.gitignore` ile engellidir; yalnızca yer tutucu içeren `.env.example` depoya girer.
-- n8n veritabanı ve şifreleme anahtarı depo klasörüne değil, Docker named volume (`finops_n8n_data`) içine yazılır.
-- Yeni bir akış ihraç ederseniz commit etmeden önce içinde bot token, PAT veya e-posta kalmadığını kontrol edin.
-
-## Durdurma
-
-```powershell
-cd n8n
-docker compose down
-```
+- **Salt-okunur tasarım:** Hiçbir yıkım/değişiklik yetkisi veya AWS anahtarı taşımaz.
+- **Sohbet kilidi:** Yalnızca `TELEGRAM_CHAT_ID` eşleşen kullanıcıya yanıt verir.
+- **Sıfır gömülü sır:** JSON içinde hiçbir token veya credential ID bulunmaz; tüm değerler `$env.*` ile okunur.
