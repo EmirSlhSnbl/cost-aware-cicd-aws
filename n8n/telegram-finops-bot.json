@@ -1,5 +1,5 @@
 {
-  "name": "FinOps Guard — Telegram Maliyet ve İşlem Botu (24s / 7g / 30g)",
+  "name": "FinOps Guard — Telegram FinOps Botu (01:00 / Pazartesi / Anlık Uyarı)",
   "nodes": [
     {
       "parameters": {
@@ -16,7 +16,7 @@
       "name": "Komut Dinleyici (10 sn)",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
-      "position": [140, 180]
+      "position": [120, 140]
     },
     {
       "parameters": {
@@ -24,16 +24,16 @@
           "interval": [
             {
               "field": "cronExpression",
-              "expression": "0 9 * * *"
+              "expression": "0 1 * * *"
             }
           ]
         }
       },
       "id": "tg-daily-trigger",
-      "name": "Otomatik Günlük (09:00)",
+      "name": "Her Gece 01:00 (24s)",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
-      "position": [140, 360]
+      "position": [120, 320]
     },
     {
       "parameters": {
@@ -41,16 +41,16 @@
           "interval": [
             {
               "field": "cronExpression",
-              "expression": "5 9 * * 1"
+              "expression": "0 9 * * 1"
             }
           ]
         }
       },
       "id": "tg-weekly-trigger",
-      "name": "Otomatik Haftalık (Pzt 09:05)",
+      "name": "Her Pazartesi 09:00 (7g)",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
-      "position": [140, 500]
+      "position": [120, 460]
     },
     {
       "parameters": {
@@ -58,16 +58,16 @@
           "interval": [
             {
               "field": "cronExpression",
-              "expression": "10 9 1 * *"
+              "expression": "5 9 1 * *"
             }
           ]
         }
       },
       "id": "tg-monthly-trigger",
-      "name": "Otomatik Aylık (Ayın 1'i)",
+      "name": "Her Ayın 1'i 09:05 (30g)",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
-      "position": [140, 640]
+      "position": [120, 600]
     },
     {
       "parameters": {},
@@ -75,7 +75,24 @@
       "name": "Elle Çalıştır (Özet Demo)",
       "type": "n8n-nodes-base.manualTrigger",
       "typeVersion": 1,
-      "position": [140, 780]
+      "position": [120, 740]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "id": "tg-watchdog-trigger",
+      "name": "Kritik Hata İzleyici (15 dk)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [120, 920]
     },
     {
       "parameters": {
@@ -85,7 +102,7 @@
       "name": "Polling Offset Hazırla",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [380, 180]
+      "position": [360, 140]
     },
     {
       "parameters": {
@@ -99,48 +116,48 @@
       "name": "Telegram Mesajlarını Oku",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [600, 180],
+      "position": [580, 140],
       "onError": "continueRegularOutput"
     },
     {
       "parameters": {
-        "jsCode": "const state = $getWorkflowStaticData('global');\nconst allowedChat = String($env.TELEGRAM_CHAT_ID || '').trim();\nconst payload = $input.first().json || {};\nconst updates = Array.isArray(payload.result) ? payload.result : [];\n\nlet maxId = state.lastUpdateId || 0;\nlet lastCmd = null;\n\nfor (const u of updates) {\n  if (typeof u.update_id === 'number' && u.update_id > maxId) {\n    maxId = u.update_id;\n  }\n  const msg = u.message || u.edited_message;\n  if (!msg || !msg.text || !msg.chat) continue;\n  // Güvenlik: yalnızca kendi TELEGRAM_CHAT_ID sohbetinden gelen komutları kabul et.\n  if (String(msg.chat.id) !== allowedChat) continue;\n  const raw = msg.text.trim().split(/\\s+/)[0].toLowerCase().split('@')[0];\n  const map = {\n    '/24s': '24s',\n    '/gunluk': '24s',\n    '/hafta': 'hafta',\n    '/7g': 'hafta',\n    '/ay': 'ay',\n    '/30g': 'ay',\n    '/ozet': 'ozet',\n    '/teardown': 'teardown',\n    '/start': 'yardim',\n    '/yardim': 'yardim',\n    '/help': 'yardim'\n  };\n  if (map[raw]) {\n    lastCmd = map[raw];\n  } else if (raw.startsWith('/')) {\n    lastCmd = 'yardim';\n  }\n}\n\nstate.lastUpdateId = maxId;\nif (!lastCmd) return [];\nreturn [{ json: { mode: lastCmd, source: 'telegram' } }];"
+        "jsCode": "const state = $getWorkflowStaticData('global');\nconst allowedChat = String($env.TELEGRAM_CHAT_ID || '').trim();\nconst payload = $input.first().json || {};\nconst updates = Array.isArray(payload.result) ? payload.result : [];\n\nlet maxId = state.lastUpdateId || 0;\nlet lastCmd = null;\n\nfor (const u of updates) {\n  if (typeof u.update_id === 'number' && u.update_id > maxId) {\n    maxId = u.update_id;\n  }\n  const msg = u.message || u.edited_message;\n  if (!msg || !msg.text || !msg.chat) continue;\n  // Güvenlik: yalnızca kendi TELEGRAM_CHAT_ID sohbetinden gelen komutları kabul et.\n  if (String(msg.chat.id) !== allowedChat) continue;\n  const raw = msg.text.trim().split(/\\s+/)[0].toLowerCase().split('@')[0];\n  const map = {\n    '/24s': '24s',\n    '/gunluk': '24s',\n    '/hafta': 'hafta',\n    '/7g': 'hafta',\n    '/ay': 'ay',\n    '/30g': 'ay',\n    '/ozet': 'ozet',\n    '/durum': 'durum',\n    '/start': 'yardim',\n    '/yardim': 'yardim',\n    '/help': 'yardim'\n  };\n  if (map[raw]) {\n    lastCmd = map[raw];\n  } else if (raw.startsWith('/')) {\n    lastCmd = 'yardim';\n  }\n}\n\nstate.lastUpdateId = maxId;\nif (!lastCmd) return [];\nreturn [{ json: { mode: lastCmd, source: 'telegram' } }];"
       },
       "id": "tg-parse-cmd",
       "name": "Komutu Ayrıştır",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [820, 180]
+      "position": [800, 140]
     },
     {
       "parameters": {
-        "jsCode": "if (!$env.TELEGRAM_BOT_TOKEN || !$env.TELEGRAM_CHAT_ID) return [];\nreturn [{ json: { mode: '24s', source: 'schedule' } }];"
+        "jsCode": "if (!$env.TELEGRAM_BOT_TOKEN || !$env.TELEGRAM_CHAT_ID) return [];\nreturn [{ json: { mode: '24s', source: 'nightly_01' } }];"
       },
       "id": "tg-set-daily",
-      "name": "Mod: Son 24 Saat",
+      "name": "Mod: Gece 01:00 (24s)",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [480, 360]
+      "position": [440, 320]
     },
     {
       "parameters": {
-        "jsCode": "if (!$env.TELEGRAM_BOT_TOKEN || !$env.TELEGRAM_CHAT_ID) return [];\nreturn [{ json: { mode: 'hafta', source: 'schedule' } }];"
+        "jsCode": "if (!$env.TELEGRAM_BOT_TOKEN || !$env.TELEGRAM_CHAT_ID) return [];\nreturn [{ json: { mode: 'hafta', source: 'monday_weekly' } }];"
       },
       "id": "tg-set-weekly",
-      "name": "Mod: Son 7 Gün",
+      "name": "Mod: Pazartesi Haftalık",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [480, 500]
+      "position": [440, 460]
     },
     {
       "parameters": {
-        "jsCode": "if (!$env.TELEGRAM_BOT_TOKEN || !$env.TELEGRAM_CHAT_ID) return [];\nreturn [{ json: { mode: 'ay', source: 'schedule' } }];"
+        "jsCode": "if (!$env.TELEGRAM_BOT_TOKEN || !$env.TELEGRAM_CHAT_ID) return [];\nreturn [{ json: { mode: 'ay', source: 'monthly' } }];"
       },
       "id": "tg-set-monthly",
-      "name": "Mod: Son 30 Gün",
+      "name": "Mod: Aylık (30g)",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [480, 640]
+      "position": [440, 600]
     },
     {
       "parameters": {
@@ -150,17 +167,17 @@
       "name": "Mod: Tam Özet",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [480, 780]
+      "position": [440, 740]
     },
     {
       "parameters": {
-        "jsCode": "const item = $input.first().json;\nconst mode = item.mode || 'ozet';\nconst owner = $env.GITHUB_OWNER || 'EmirSlhSnbl';\nconst repo = $env.GITHUB_REPO || 'cost-aware-cicd-aws';\nconst needGithub = !['yardim', 'teardown'].includes(mode);\nreturn [{ json: { mode, source: item.source || 'manual', owner, repo, needGithub } }];"
+        "jsCode": "const item = $input.first().json;\nconst mode = item.mode || 'ozet';\nconst owner = $env.GITHUB_OWNER || 'EmirSlhSnbl';\nconst repo = $env.GITHUB_REPO || 'cost-aware-cicd-aws';\nconst needGithub = mode !== 'yardim';\nreturn [{ json: { mode, source: item.source || 'manual', owner, repo, needGithub } }];"
       },
       "id": "tg-router",
       "name": "İstek Yönlendirici",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [1040, 440]
+      "position": [1020, 440]
     },
     {
       "parameters": {
@@ -190,17 +207,17 @@
       "name": "GitHub Verisi Gerekli mi?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
-      "position": [1260, 440]
+      "position": [1240, 440]
     },
     {
       "parameters": {
-        "jsCode": "const req = $('İstek Yönlendirici').first().json;\nlet text = '';\nif (req.mode === 'teardown') {\n  const token = String($env.TEARDOWN_APPROVAL_TOKEN || '').trim();\n  if (!token) {\n    text = '⚠️ n8n/.env içinde TEARDOWN_APPROVAL_TOKEN tanımlı değil.';\n  } else {\n    text = [\n      `🛑 FinOps Guard — Onaylı Teardown (${req.owner}/${req.repo})`,\n      '',\n      'Aşağıdaki yerel bağlantıyı tarayıcıda açıp ikinci onayı verdiğinizde AWS dev ortamı (teardown.yml) yıkılır:',\n      `http://127.0.0.1:5678/webhook/finops-teardown?token=${encodeURIComponent(token)}`,\n      '',\n      '(Güvenlik: Tek tıkla hemen silmez, önce onay sayfasını gösterir.)'\n    ].join('\\n');\n  }\n} else {\n  text = [\n    `🛡️ FinOps Guard Botu (${req.owner}/${req.repo})`,\n    '',\n    'Kullanılabilir komutlar:',\n    '• /24s — Son 24 saat işlem ve maliyet raporu',\n    '• /hafta — Son 7 gün işlem ve maliyet raporu',\n    '• /ay — Son 30 gün işlem ve maliyet raporu',\n    '• /ozet — 24s / 7g / 30g birleşik özet + güncel bütçe',\n    '• /teardown — Güvenli iki aşamalı AWS dev yıkım bağlantısı',\n    '• /yardim — Bu menü',\n    '',\n    'Otomatik raporlar: Her sabah 09:00 (24s), Pazartesi 09:05 (7g), Ayın 1i 09:10 (30g).'\n  ].join('\\n');\n}\nreturn [{ json: { text } }];"
+        "jsCode": "const req = $('İstek Yönlendirici').first().json;\nconst text = [\n  `🛡️ FinOps Guard Botu (${req.owner}/${req.repo})`,\n  '',\n  'Komutlar:',\n  '• /durum — Anlık bütçe, son dağıtım ve 23:30 gece yıkımı teyidi',\n  '• /24s — Son 24 saat işlem + maliyet + gece yıkımı raporu',\n  '• /hafta — Son 7 gün (Pazartesi–Pazartesi) haftalık rapor',\n  '• /ay — Son 30 gün aylık işlem ve önlenen maliyet raporu',\n  '• /ozet — 24s / 7g / 30g üç dönem birleşik özet',\n  '• /yardim — Bu menü',\n  '',\n  'Otomatik Bildirimler:',\n  '• Her gece 01:00 — Son 24 saat + 23:30 gece yıkımı teyidi',\n  '• Her Pazartesi 09:00 — Haftalık FinOps raporu',\n  '• Her ayın 1i 09:05 — Aylık değerlendirme',\n  '• Her 15 dk — Yeni bütçe engeli, dağıtım rollback veya gece yıkımı hatasında anlık uyarı'\n].join('\\n');\nreturn [{ json: { text } }];"
       },
-      "id": "tg-quick-reply",
-      "name": "Hızlı Yanıt (Yardım / Teardown)",
+      "id": "tg-help-reply",
+      "name": "Yardım Mesajı",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [1520, 620]
+      "position": [1500, 620]
     },
     {
       "parameters": {
@@ -227,7 +244,22 @@
       "name": "GitHub İşlemlerini Çek",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [1520, 320],
+      "position": [1500, 320],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://raw.githubusercontent.com/{{ $('İstek Yönlendirici').first().json.owner }}/{{ $('İstek Yönlendirici').first().json.repo }}/main/app/data/cost_snapshot.json",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "tg-gh-snapshot",
+      "name": "Bütçe Anlık Görüntüsünü Çek",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1720, 320],
       "onError": "continueRegularOutput"
     },
     {
@@ -255,33 +287,66 @@
       "name": "PR Maliyet Yorumlarını Çek",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [1740, 320],
+      "position": [1940, 320],
       "onError": "continueRegularOutput"
     },
     {
       "parameters": {
-        "method": "GET",
-        "url": "=https://raw.githubusercontent.com/{{ $('İstek Yönlendirici').first().json.owner }}/{{ $('İstek Yönlendirici').first().json.repo }}/main/app/data/cost_snapshot.json",
-        "options": {
-          "timeout": 10000
-        }
-      },
-      "id": "tg-gh-snapshot",
-      "name": "Bütçe Anlık Görüntüsünü Çek",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [1960, 320],
-      "onError": "continueRegularOutput"
-    },
-    {
-      "parameters": {
-        "jsCode": "const req = $('İstek Yönlendirici').first().json;\nconst runsPayload = $('GitHub İşlemlerini Çek').first().json || {};\nconst runs = Array.isArray(runsPayload.workflow_runs) ? runsPayload.workflow_runs : [];\nconst commentItems = $('PR Maliyet Yorumlarını Çek').all().map(i => i.json).filter(c => c && typeof c.body === 'string');\n\nlet snap = {};\ntry {\n  const rawSnap = $('Bütçe Anlık Görüntüsünü Çek').first().json || {};\n  snap = typeof rawSnap.data === 'string' ? JSON.parse(rawSnap.data) : rawSnap;\n} catch (_) {\n  snap = {};\n}\n\nconst budgetLimit = Number(snap.limit) || 30;\nconst now = Date.now();\n\n// FinOps Guard PR yorumlarından (<!-- finops-guard -->) statik & P90 maliyetlerini çıkar\nconst prEstimates = [];\nfor (const c of commentItems) {\n  if (!c.body.includes('<!-- finops-guard -->')) continue;\n  const staticMatch = c.body.match(/Infracost[^|]*\\|\\s*([0-9]+(?:\\.[0-9]+)?)/i);\n  const p90Match = c.body.match(/P90[^|]*\\|\\s*\\*\\*([0-9]+(?:\\.[0-9]+)?)\\*\\*/i);\n  if (!staticMatch && !p90Match) continue;\n  const staticUsd = staticMatch ? parseFloat(staticMatch[1]) : 0;\n  const p90Usd = p90Match ? parseFloat(p90Match[1]) : 0;\n  const ts = new Date(c.updated_at || c.created_at || 0).getTime();\n  prEstimates.push({ ts, staticUsd, p90Usd, maxUsd: Math.max(staticUsd, p90Usd), url: c.html_url || '' });\n}\n\nfunction summarizeWindow(hours, label) {\n  const cutoff = now - hours * 3600 * 1000;\n  const wRuns = runs.filter(r => new Date(r.created_at).getTime() >= cutoff);\n  const ok = wRuns.filter(r => r.conclusion === 'success').length;\n  const fail = wRuns.filter(r => r.conclusion === 'failure' || r.conclusion === 'timed_out').length;\n  const prRuns = wRuns.filter(r => (r.name || '').toLowerCase().includes('pr') || (r.name || '').toLowerCase().includes('finops'));\n  const prBlocked = prRuns.filter(r => r.conclusion === 'failure').length;\n  const deploys = wRuns.filter(r => (r.name || '').toLowerCase().includes('deploy'));\n  const deployFail = deploys.filter(r => r.conclusion === 'failure').length;\n  const teardowns = wRuns.filter(r => (r.name || '').toLowerCase().includes('tear') || (r.name || '').toLowerCase().includes('nightly'));\n  const teardownFail = teardowns.filter(r => r.conclusion === 'failure').length;\n\n  const wEst = prEstimates.filter(e => e.ts >= cutoff);\n  const maxStatic = wEst.length ? Math.max(...wEst.map(e => e.staticUsd)) : 0;\n  const maxP90 = wEst.length ? Math.max(...wEst.map(e => e.p90Usd)) : 0;\n  const blockedEst = wEst.filter(e => e.maxUsd > budgetLimit);\n  const preventedUsd = blockedEst.reduce((acc, e) => acc + e.maxUsd, 0);\n\n  return {\n    label,\n    total: wRuns.length,\n    ok,\n    fail,\n    prCount: prRuns.length,\n    prBlocked,\n    deployCount: deploys.length,\n    deployFail,\n    teardownCount: teardowns.length,\n    teardownFail,\n    estCount: wEst.length,\n    maxStatic,\n    maxP90,\n    blockedEstCount: blockedEst.length,\n    preventedUsd\n  };\n}\n\nfunction formatBlock(s) {\n  const lines = [\n    `📌 ${s.label}`,\n    `• Toplam işlem: ${s.total} (✅ ${s.ok} · ❌ ${s.fail})`,\n    `• PR denetimi: ${s.prCount} (🛑 engellenen: ${s.prBlocked})`,\n    `• Dağıtım: ${s.deployCount} (hata/rollback: ${s.deployFail}) | Teardown: ${s.teardownCount} (hata: ${s.teardownFail})`\n  ];\n  if (s.estCount > 0) {\n    lines.push(`• Maliyet tahmini (${s.estCount} PR): maks. statik ${s.maxStatic.toFixed(2)} $/ay · P90 ${s.maxP90.toFixed(2)} $/ay`);\n    if (s.blockedEstCount > 0) {\n      lines.push(`• Önlenen bütçe aşımı: ${s.blockedEstCount} PR · toplam ~${s.preventedUsd.toFixed(2)} $/ay`);\n    }\n  } else {\n    lines.push('• Bu dönemde kayıtlı PR maliyet tahmini yok.');\n  }\n  return lines.join('\\n');\n}\n\nconst header = `🛡️ FinOps Guard Raporu — ${req.owner}/${req.repo}`;\nconst parts = [header, ''];\n\nif (req.mode === '24s') {\n  parts.push(formatBlock(summarizeWindow(24, 'Son 24 Saat')));\n} else if (req.mode === 'hafta') {\n  parts.push(formatBlock(summarizeWindow(24 * 7, 'Son 7 Gün (1 Hafta)')));\n} else if (req.mode === 'ay') {\n  parts.push(formatBlock(summarizeWindow(24 * 30, 'Son 30 Gün (1 Ay)')));\n} else {\n  parts.push(formatBlock(summarizeWindow(24, 'Son 24 Saat')));\n  parts.push('');\n  parts.push(formatBlock(summarizeWindow(24 * 7, 'Son 7 Gün')));\n  parts.push('');\n  parts.push(formatBlock(summarizeWindow(24 * 30, 'Son 30 Gün')));\n}\n\nif (typeof snap.static_total === 'number') {\n  parts.push('');\n  parts.push('💰 Güncel Bütçe Anlık Görüntüsü (/admin snapshot):');\n  parts.push(`• Statik: ${Number(snap.static_total).toFixed(2)} $/ay | P90: ${Number(snap.p90 || 0).toFixed(2)} $/ay | Sınır: ${budgetLimit.toFixed(2)} $/ay (${snap.mode || 'block'}/${snap.gate || 'max'})`);\n  parts.push(`• Profil: ${snap.profile || 'solo'} (${snap.environment || 'dev'}) · Güncelleme: ${snap.generated_at || '-'}`);\n}\n\nparts.push('');\nparts.push('Komutlar: /24s · /hafta · /ay · /ozet · /teardown');\n\nreturn [{ json: { text: parts.join('\\n').slice(0, 3900) } }];"
+        "jsCode": "const req = $('İstek Yönlendirici').first().json;\nconst runsPayload = $('GitHub İşlemlerini Çek').first().json || {};\nconst runs = Array.isArray(runsPayload.workflow_runs) ? runsPayload.workflow_runs : [];\nconst commentItems = $('PR Maliyet Yorumlarını Çek').all().map(i => i.json).filter(c => c && typeof c.body === 'string');\n\nlet snap = {};\ntry {\n  const rawSnap = $('Bütçe Anlık Görüntüsünü Çek').first().json || {};\n  snap = typeof rawSnap.data === 'string' ? JSON.parse(rawSnap.data) : rawSnap;\n} catch (_) {\n  snap = {};\n}\n\nconst budgetLimit = Number(snap.limit) || 30;\nconst now = Date.now();\n\nconst prEstimates = [];\nfor (const c of commentItems) {\n  if (!c.body.includes('<!-- finops-guard -->')) continue;\n  const staticMatch = c.body.match(/Infracost[^|]*\\|\\s*([0-9]+(?:\\.[0-9]+)?)/i);\n  const p90Match = c.body.match(/P90[^|]*\\|\\s*\\*\\*([0-9]+(?:\\.[0-9]+)?)\\*\\*/i);\n  if (!staticMatch && !p90Match) continue;\n  const staticUsd = staticMatch ? parseFloat(staticMatch[1]) : 0;\n  const p90Usd = p90Match ? parseFloat(p90Match[1]) : 0;\n  const ts = new Date(c.updated_at || c.created_at || 0).getTime();\n  prEstimates.push({ ts, staticUsd, p90Usd, maxUsd: Math.max(staticUsd, p90Usd) });\n}\n\nfunction isPR(r) { const n = (r.name || '').toLowerCase(); return n.includes('pr') || n.includes('finops'); }\nfunction isDeploy(r) { return (r.name || '').toLowerCase().includes('deploy'); }\nfunction isNightly(r) { return (r.name || '').toLowerCase().includes('nightly'); }\nfunction isTeardown(r) { const n = (r.name || '').toLowerCase(); return n.includes('tear') || n.includes('nightly'); }\n\nfunction summarizeWindow(hours, label) {\n  const cutoff = now - hours * 3600 * 1000;\n  const wRuns = runs.filter(r => new Date(r.created_at).getTime() >= cutoff);\n  const ok = wRuns.filter(r => r.conclusion === 'success').length;\n  const failRuns = wRuns.filter(r => r.conclusion === 'failure' || r.conclusion === 'timed_out');\n  const fail = failRuns.length;\n  const passRate = wRuns.length ? Math.round((ok / wRuns.length) * 100) : 100;\n\n  const prRuns = wRuns.filter(isPR);\n  const prBlocked = prRuns.filter(r => r.conclusion === 'failure').length;\n  const deploys = wRuns.filter(isDeploy);\n  const deployFail = deploys.filter(r => r.conclusion === 'failure').length;\n  const teardowns = wRuns.filter(isTeardown);\n  const teardownFail = teardowns.filter(r => r.conclusion === 'failure').length;\n  const nightlyRuns = wRuns.filter(isNightly);\n\n  const wEst = prEstimates.filter(e => e.ts >= cutoff);\n  const maxStatic = wEst.length ? Math.max(...wEst.map(e => e.staticUsd)) : 0;\n  const maxP90 = wEst.length ? Math.max(...wEst.map(e => e.p90Usd)) : 0;\n  const blockedEst = wEst.filter(e => e.maxUsd > budgetLimit);\n  const preventedUsd = blockedEst.reduce((acc, e) => acc + e.maxUsd, 0);\n\n  let health = '🟢 Sağlıklı';\n  if (deployFail > 0 || teardownFail > 0) health = '🔴 Kritik Hata Var';\n  else if (prBlocked > 0) health = '🟡 PR / Bütçe Engeli Var';\n\n  return {\n    label, health, total: wRuns.length, ok, fail, passRate,\n    prCount: prRuns.length, prBlocked,\n    deployCount: deploys.length, deployFail,\n    teardownCount: teardowns.length, teardownFail,\n    nightlyLatest: nightlyRuns[0] || null,\n    estCount: wEst.length, maxStatic, maxP90,\n    blockedEstCount: blockedEst.length, preventedUsd,\n    recentFails: failRuns.slice(0, 3)\n  };\n}\n\nfunction nightlyStatusLine(nightlyLatest) {\n  if (!nightlyLatest) return 'ℹ️ Gece yıkımı (23:30): Son 24 saatte kayıt yok (KEEP_DEV_UP açık olabilir)';\n  if (nightlyLatest.conclusion === 'success') return '✅ Gece yıkımı (23:30): Başarılı — AWS dev ortamı temiz';\n  if (nightlyLatest.conclusion === 'skipped') return '⏸️ Gece yıkımı (23:30): Atlandı (KEEP_DEV_UP=true)';\n  return `🚨 Gece yıkımı (23:30): BAŞARISIZ (${nightlyLatest.conclusion || nightlyLatest.status}) — AWS konsolunu kontrol et!`;\n}\n\nfunction formatBlock(s, includeNightlyCheck, includeFailLinks) {\n  const lines = [\n    `📌 ${s.label} — ${s.health}`,\n    `• İşlemler: ${s.total} koşu (✅ ${s.ok} · ❌ ${s.fail} · başarı %${s.passRate})`,\n    `• PR denetimi: ${s.prCount} (🛑 engellenen: ${s.prBlocked})`,\n    `• Dağıtım: ${s.deployCount} (hata/rollback: ${s.deployFail}) | Teardown: ${s.teardownCount} (hata: ${s.teardownFail})`\n  ];\n  if (includeNightlyCheck) {\n    lines.push(`• ${nightlyStatusLine(s.nightlyLatest)}`);\n  }\n  if (s.estCount > 0) {\n    lines.push(`• PR maliyetleri (${s.estCount} PR): maks. statik ${s.maxStatic.toFixed(2)} $/ay · P90 ${s.maxP90.toFixed(2)} $/ay`);\n    if (s.blockedEstCount > 0) {\n      lines.push(`• Önlenen bütçe aşımı: ${s.blockedEstCount} PR · ~${s.preventedUsd.toFixed(2)} $/ay kurtarıldı`);\n    }\n  }\n  if (includeFailLinks && s.recentFails.length > 0) {\n    lines.push('• Son başarısız koşular:');\n    for (const f of s.recentFails) {\n      lines.push(`  - ${f.name} (${f.head_branch}): ${f.html_url}`);\n    }\n  }\n  return lines.join('\\n');\n}\n\nconst titleMap = {\n  nightly_01: '🌙 FinOps Guard — Gece 01:00 Günlük Raporu',\n  monday_weekly: '📅 FinOps Guard — Pazartesi Haftalık Raporu',\n  monthly: '📊 FinOps Guard — Aylık FinOps Değerlendirmesi'\n};\nconst title = titleMap[req.source] || '🛡️ FinOps Guard Raporu';\nconst parts = [`${title} (${req.owner}/${req.repo})`, ''];\n\nif (req.mode === 'durum') {\n  const s24 = summarizeWindow(24, 'Anlık Durum (Son 24s)');\n  const latestDeploy = runs.find(isDeploy);\n  const latestNightly = runs.find(isNightly);\n  parts.push(`• Genel durum: ${s24.health}`);\n  parts.push(`• ${nightlyStatusLine(latestNightly)}`);\n  if (latestDeploy) {\n    parts.push(`• Son dağıtım: ${latestDeploy.conclusion || latestDeploy.status} (${latestDeploy.created_at.slice(0, 16).replace('T', ' ')} UTC)`);\n  }\n} else if (req.mode === '24s') {\n  parts.push(formatBlock(summarizeWindow(24, 'Son 24 Saat'), true, true));\n} else if (req.mode === 'hafta') {\n  parts.push(formatBlock(summarizeWindow(24 * 7, 'Son 7 Gün (Haftalık)'), false, true));\n} else if (req.mode === 'ay') {\n  parts.push(formatBlock(summarizeWindow(24 * 30, 'Son 30 Gün (Aylık)'), false, false));\n} else {\n  parts.push(formatBlock(summarizeWindow(24, 'Son 24 Saat'), true, false));\n  parts.push('');\n  parts.push(formatBlock(summarizeWindow(24 * 7, 'Son 7 Gün'), false, false));\n  parts.push('');\n  parts.push(formatBlock(summarizeWindow(24 * 30, 'Son 30 Gün'), false, false));\n}\n\nif (typeof snap.static_total === 'number') {\n  const staticVal = Number(snap.static_total);\n  const p90Val = Number(snap.p90 || 0);\n  const gateVal = snap.gate === 'p90' ? p90Val : (snap.gate === 'max' ? Math.max(staticVal, p90Val) : staticVal);\n  const pct = budgetLimit > 0 ? Math.round((gateVal / budgetLimit) * 100) : 0;\n  parts.push('');\n  parts.push('💰 Bütçe Anlık Görüntüsü (/admin snapshot):');\n  parts.push(`• Kullanım: ${gateVal.toFixed(2)} $ / ${budgetLimit.toFixed(2)} $ (%${pct}) · Mod: ${snap.mode || 'block'}/${snap.gate || 'max'}`);\n  parts.push(`• Statik: ${staticVal.toFixed(2)} $/ay | P90: ${p90Val.toFixed(2)} $/ay | Güncelleme: ${snap.generated_at || '-'}`);\n}\n\nparts.push('');\nparts.push('Komutlar: /durum · /24s · /hafta · /ay · /ozet · /yardim');\n\nreturn [{ json: { text: parts.join('\\n').slice(0, 3900) } }];"
       },
       "id": "tg-build-report",
       "name": "Raporu Oluştur (24s / 7g / 30g)",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [2180, 320]
+      "position": [2160, 320]
+    },
+    {
+      "parameters": {
+        "jsCode": "if (!$env.TELEGRAM_BOT_TOKEN || !$env.TELEGRAM_CHAT_ID) return [];\nconst owner = $env.GITHUB_OWNER || 'EmirSlhSnbl';\nconst repo = $env.GITHUB_REPO || 'cost-aware-cicd-aws';\nreturn [{ json: { owner, repo } }];"
+      },
+      "id": "tg-wd-prep",
+      "name": "Watchdog Hazırla",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [360, 920]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.github.com/repos/{{ $json.owner }}/{{ $json.repo }}/actions/runs?per_page=10",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "User-Agent",
+              "value": "finops-guard-n8n"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "tg-wd-fetch",
+      "name": "Son Koşuları Denetle",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [580, 920],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const state = $getWorkflowStaticData('global');\nconst runs = Array.isArray($input.first().json.workflow_runs) ? $input.first().json.workflow_runs : [];\nconst owner = $env.GITHUB_OWNER || 'EmirSlhSnbl';\nconst repo = $env.GITHUB_REPO || 'cost-aware-cicd-aws';\n\nconst failed = runs.filter(r => r.conclusion === 'failure' || r.conclusion === 'timed_out');\n\n// İlk çalışmada eski geçmişi spam'lamamak için mevcut hataları kayıt altına al.\nif (!state.watchdogInitialized) {\n  state.alertedRunIds = failed.map(r => r.id);\n  state.watchdogInitialized = true;\n  return [];\n}\n\nconst seen = new Set(Array.isArray(state.alertedRunIds) ? state.alertedRunIds : []);\nconst fresh = failed.filter(r => !seen.has(r.id));\nif (fresh.length === 0) return [];\n\nfor (const r of fresh) seen.add(r.id);\nstate.alertedRunIds = Array.from(seen).slice(-60);\n\nconst lines = [`🚨 FinOps Guard — Anlık Uyarı (${owner}/${repo})`, ''];\nfor (const r of fresh.slice(0, 5)) {\n  const n = (r.name || '').toLowerCase();\n  let tag = '⚠️ İşlem Hatası';\n  if (n.includes('nightly') || n.includes('tear')) tag = '🔥 KRİTİK: Gece Kapatma Başarısız (AWS kaynakları açık kalmış olabilir!)';\n  else if (n.includes('deploy')) tag = '🔁 Dağıtım Hatası / Otomatik Rollback';\n  else if (n.includes('pr') || n.includes('finops')) tag = '🛑 PR / Bütçe Kapısı Engellendi';\n  lines.push(`${tag}`);\n  lines.push(`• Akış: ${r.name} | Dal: ${r.head_branch}`);\n  lines.push(`• İncele: ${r.html_url}`);\n  lines.push('');\n}\n\nreturn [{ json: { text: lines.join('\\n').trim().slice(0, 3900) } }];"
+      },
+      "id": "tg-wd-check",
+      "name": "Yeni Kritik Hata Var mı?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [820, 920]
     },
     {
       "parameters": {
@@ -298,7 +363,7 @@
       "name": "Telegram Yanıtı Gönder",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [2440, 460]
+      "position": [2440, 520]
     }
   ],
   "connections": {
@@ -346,33 +411,33 @@
         ]
       ]
     },
-    "Otomatik Günlük (09:00)": {
+    "Her Gece 01:00 (24s)": {
       "main": [
         [
           {
-            "node": "Mod: Son 24 Saat",
+            "node": "Mod: Gece 01:00 (24s)",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Otomatik Haftalık (Pzt 09:05)": {
+    "Her Pazartesi 09:00 (7g)": {
       "main": [
         [
           {
-            "node": "Mod: Son 7 Gün",
+            "node": "Mod: Pazartesi Haftalık",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Otomatik Aylık (Ayın 1'i)": {
+    "Her Ayın 1'i 09:05 (30g)": {
       "main": [
         [
           {
-            "node": "Mod: Son 30 Gün",
+            "node": "Mod: Aylık (30g)",
             "type": "main",
             "index": 0
           }
@@ -390,7 +455,7 @@
         ]
       ]
     },
-    "Mod: Son 24 Saat": {
+    "Mod: Gece 01:00 (24s)": {
       "main": [
         [
           {
@@ -401,7 +466,7 @@
         ]
       ]
     },
-    "Mod: Son 7 Gün": {
+    "Mod: Pazartesi Haftalık": {
       "main": [
         [
           {
@@ -412,7 +477,7 @@
         ]
       ]
     },
-    "Mod: Son 30 Gün": {
+    "Mod: Aylık (30g)": {
       "main": [
         [
           {
@@ -456,7 +521,7 @@
         ],
         [
           {
-            "node": "Hızlı Yanıt (Yardım / Teardown)",
+            "node": "Yardım Mesajı",
             "type": "main",
             "index": 0
           }
@@ -507,7 +572,51 @@
         ]
       ]
     },
-    "Hızlı Yanıt (Yardım / Teardown)": {
+    "Yardım Mesajı": {
+      "main": [
+        [
+          {
+            "node": "Telegram Yanıtı Gönder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kritik Hata İzleyici (15 dk)": {
+      "main": [
+        [
+          {
+            "node": "Watchdog Hazırla",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Watchdog Hazırla": {
+      "main": [
+        [
+          {
+            "node": "Son Koşuları Denetle",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Son Koşuları Denetle": {
+      "main": [
+        [
+          {
+            "node": "Yeni Kritik Hata Var mı?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Yeni Kritik Hata Var mı?": {
       "main": [
         [
           {

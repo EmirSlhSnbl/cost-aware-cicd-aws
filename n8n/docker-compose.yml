@@ -1,7 +1,7 @@
-# FinOps Guard — Yerel n8n (Ücretsiz Community Edition)
+# FinOps Guard — Yerel n8n Telegram FinOps Botu (Ücretsiz Community Edition)
 # Çalıştırma:
 #   cd n8n
-#   Copy-Item .env.example .env   # ardından .env içini doldurun (git'e girmez)
+#   Copy-Item .env.example .env   # TELEGRAM_BOT_TOKEN ve TELEGRAM_CHAT_ID doldurun
 #   docker compose up -d
 # Arayüz: http://127.0.0.1:5678
 
@@ -18,7 +18,6 @@ services:
       - N8N_HOST=localhost
       - N8N_PORT=5678
       - N8N_PROTOCOL=http
-      - WEBHOOK_URL=http://localhost:5678/
       # Akış JSON'larında sır tutmamak için ortam değişkeni erişimine izin ver
       - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
       - N8N_DIAGNOSTICS_ENABLED=false
@@ -26,8 +25,6 @@ services:
       # FinOps Guard ayarları (.env dosyasından okunur)
       - GITHUB_OWNER=${GITHUB_OWNER:-EmirSlhSnbl}
       - GITHUB_REPO=${GITHUB_REPO:-cost-aware-cicd-aws}
-      - GITHUB_TOKEN=${GITHUB_TOKEN:-}
-      - TEARDOWN_APPROVAL_TOKEN=${TEARDOWN_APPROVAL_TOKEN:-}
       - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
       - TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID:-}
     volumes:
