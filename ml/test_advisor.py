@@ -108,6 +108,7 @@ def test_call_model_builds_a_safe_request():
     req = seen["req"]
     body = json.loads(req.data)
     assert body["model"] == ad.MODEL and body["max_tokens"] == ad.MAX_TOKENS
+    assert body["thinking"] == {"type": "disabled"}
     assert "tools" not in body  # read-only: no tools
     assert req.get_header("X-api-key") == "secret" and seen["timeout"] == ad.TIMEOUT_S
 
