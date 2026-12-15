@@ -36,10 +36,9 @@ jobs:
         working-directory: app
         run: pytest --cov=main --cov=shop --cov=admin --cov-fail-under=90 -q
       - name: Build Docker image
-        run: docker build --no-cache -t finops-app:scan ./app
+        run: docker build -t finops-app:ci ./app
       - name: Container smoke test
         run: |
-          docker build -t finops-app:ci app
           docker run -d --name smoke -p 8080:8080 finops-app:ci
           for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8080/health && break; sleep 1; done
           curl -fsS http://127.0.0.1:8080/version
@@ -193,26 +192,12 @@ jobs:
             --out-md /tmp/forecast.md
 
      
-      - name: Debug dosya yapısı
-        working-directory: pr
-        continue-on-error: true
-        run: |
-          pwd
-          ls -la
-          ls -la ml || true
-          git ls-files | grep -i advisor || echo "advisor git'te yok"
-          git log -1 --oneline
-      
       - name: AI cost advisor (advisory, never blocks)
         continue-on-error: true
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         working-directory: pr
-
         run: python ml/advisor.py --forecast-json /tmp/infracost-gate.json --config finops-guard.yml --out-md /tmp/advisor.md
-      - name: Check advisor output
-        working-directory: pr
-        run: test -s /tmp/advisor.md || echo "advisor.md üretilmedi"
       - name: Post AI advisor comment
         if: always()
         continue-on-error: true

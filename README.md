@@ -72,7 +72,7 @@ flowchart LR
 | 11 | Sıfır-izinli `/admin` maliyet panosu ve CI `cost_snapshot.json` üretimi | ✅ Tamamlandı |
 | 12 | Günlük anomali tespiti (Medyan+MAD, burn-rate) ve gerçek fatura doğrulama (`anomaly.py`, `validate.py`) | ✅ Tamamlandı |
 | 13 | Salt-okunur, prompt-injection ve halüsinasyon filtreli AI Maliyet Danışmanı (`advisor.py`) | ✅ Tamamlandı |
-| 14 | Şablonlaştırma (`workflow_call`, profil ön ayarları, `bootstrap.ps1`, rehber) + sıfırdan depoda canlı test | ✅ Tamamlandı |
+| 14 | Şablonlaştırma (`workflow_call`, `templates/`, `bootstrap.ps1`), sıfırdan depoda canlı test ve yerel `n8n` Telegram FinOps Botu | ✅ Tamamlandı |
 
 ## Özellikler
 
@@ -97,8 +97,9 @@ flowchart LR
 - Salt-okunur, araçsız, prompt-injection korumalı ve tüm dolar tutarlarını doğrulayan AI Maliyet Danışmanı (`ml/advisor.py`) — asla PR engellemez.
 - AWS Cost Explorer CSV verisinde Medyan + MAD anomali tespiti, ay sonu burn-rate projeksiyonu (`ml/anomaly.py`) ve gerçek fatura karşılaştırması (`ml/validate.py`).
 
-**Yeniden kullanılabilir şablon**
+**Yeniden kullanılabilir şablon ve Telegram bildirim botu**
 - Herhangi bir AWS + Terraform deposundan tek blokla çağrılabilen `.github/workflows/finops-guard.yml` (`workflow_call`), `templates/` profil ön ayarları ve tek komutluk `scripts/bootstrap.ps1`.
+- Sıfır maliyetli (\$0), tünelsiz/ngrok'suz yerel Docker **n8n Telegram FinOps Botu** (`n8n/telegram-finops-bot.json`): her gece `01:00` (son 24 saat + `23:30` gece yıkımı teyidi), her Pazartesi `09:00` (haftalık), her ayın 1'i (aylık), 15 dk proaktif hata izleyicisi ve anlık `/durum`, `/24s`, `/hafta`, `/ay`, `/ozet` komutları.
 
 ## Depo yapısı
 
@@ -110,7 +111,7 @@ flowchart LR
 │   ├── deploy.yml             # main'e merge sonrası /admin snapshot, ECR, ECS, sağlık testi, rollback
 │   ├── teardown.yml           # Elle onaylı ("destroy") dev ortamı temizliği
 │   └── nightly-teardown.yml   # Her gece 23:30 TR otomatik dev ortamı yıkımı
-├── app/                       # Flask Kitap Durağı uygulaması, /admin panosu, Dockerfile, 33 test
+├── app/                       # Flask Kitap Durağı uygulaması, /admin panosu, Dockerfile, 50 test (%100 kapsama)
 ├── terraform/
 │   ├── bootstrap/             # S3 remote state, OIDC sağlayıcısı ve plan/apply rolleri
 │   ├── modules/               # network, ecr, ecs + opsiyonel alb, rds, storage (S3 + DynamoDB)
@@ -118,10 +119,11 @@ flowchart LR
 ├── policy/
 │   ├── cost/                  # OPA bütçe politikası (budget.rego) ve 23 birim testi
 │   └── terraform/             # tags, forbidden, sizing politikaları ve 18 birim testi
-├── ml/                        # pricing, simulate, evaluate, forecast_pr, anomaly, validate, advisor, make_snapshot (90 test)
+├── ml/                        # pricing, simulate, evaluate, forecast_pr, anomaly, validate, advisor, make_snapshot (102 test)
 ├── templates/                 # solo / startup / enterprise finops-guard.yml ön ayarları + caller-pr.yml
 ├── scripts/
 │   └── bootstrap.ps1          # Yeni projeye tek komutluk kurulum betiği (-DryRun, -ShowOidcIds, -SetupGitHub)
+├── n8n/                       # Yerel Docker n8n + salt-okunur $0 Telegram FinOps Botu (telegram-finops-bot.json)
 ├── docs/                      # Hafta 1–14 geliştirme notları ve kurulum-rehberi.md
 ├── finops-guard.yml           # Politika ve tahmin yapılandırması
 ├── .checkov.yaml              # Gerekçeli Checkov risk kabulleri
@@ -240,14 +242,14 @@ Varsayılan `dev` mimarisi NAT Gateway ve ALB olmadan çalışır (0,25 vCPU / 0
 
 ## Testler
 
-Toplam **164 otomatik test fonksiyonu/kuralı** her PR'da çalışır:
+Toplam **193 otomatik test vakası** her PR'da çalışır:
 
 | Küme | Kapsam |
 |---|---|
-| **Uygulama (`app/`)** | **33 test fonksiyonu** (`test_main.py`: 12, `test_shop.py`: 6, `test_admin.py`: 15), zorunlu kapsam kapısı: **≥%90** |
-| **ML & AI (`ml/`)** | **90 test fonksiyonu** (`test_ml`: 18, `test_forecast_pr`: 13, `test_anomaly`: 22, `test_validate`: 17, `test_advisor`: 12, `test_make_snapshot`: 8) |
+| **Uygulama (`app/`)** | **50 pytest test vakası** (`main.py`, `shop.py`, `admin.py` — **%100 kapsama**, zorunlu kapı: **≥%90**) |
+| **ML & AI (`ml/`)** | **102 pytest test vakası** (`pricing`, `simulate`, `evaluate`, `forecast_pr`, `anomaly`, `validate`, `advisor`, `make_snapshot`) |
 | **Politika (`policy/`)** | **41 Rego testi** (`budget_test`: 23, `forbidden_test`: 10, `policy_test`: 8) — `conftest verify` |
-| **Boru hattı** | Konteyner duman testi, Terraform `fmt`/`validate`/`plan`, Checkov, Trivy |
+| **Boru hattı & n8n** | Konteyner duman testi, Terraform `fmt`/`validate`/`plan`, Checkov, Trivy, `n8n` JSON/YAML doğrulaması |
 
 Yerelde (Windows/PowerShell, sanal ortam etkinken):
 
@@ -266,3 +268,4 @@ python -m pytest --cov=main --cov=shop --cov=admin --cov-fail-under=90 -q
 - `/admin` panosu gerçek zamanlı AWS canlı akışı değil, dağıtım anında CI tarafından üretilen salt-okunur anlık görüntüdür.
 - Yalnızca **AWS + Terraform** ve tek hesaplı yapı üzerinde sınanmıştır; fiyat verisi Infracost veritabanına bağlıdır.
 - `ml/anomaly.py` şu an yerel CLI aracı olarak çalışır; günlük zamanlanmış Cost Explorer iş akışına bağlanması gelecek çalışmadır.
+- Yerel `n8n` Telegram FinOps Botu bilgisayar ve Docker Desktop açıkken çalışır (7/24 kesintisiz bildirim için küçük bir bulut VM veya GitHub Actions cron'a taşınabilir).
