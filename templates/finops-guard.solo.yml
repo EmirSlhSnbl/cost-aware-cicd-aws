@@ -1,0 +1,25 @@
+# FinOps Guard — SOLO profili
+# Kime uygun: Bireysel geliştiriciler, öğrenci projeleri, AWS kredi koruması.
+# Davranış: Aylık 30 $ üstünü otomatik engeller, pahalı kaynak tiplerini yasaklar.
+
+profile: solo
+environment: dev
+
+budget:
+  monthly_usd: 30        # aylık tavan (USD)
+  mode: block            # block = merge'i engelle, warn = yalnızca uyar
+  warn_at_percent: 80    # tavanın %80'inde erken uyarı
+  gate: max              # total (Infracost) | p90 (model) | max (büyüğü)
+
+environments:
+  dev:  { monthly_usd: 30, mode: block }
+  prod: { monthly_usd: 100, mode: warn }
+
+rules:
+  max_increase_percent: 0   # 0 = kapalı
+
+forecast:
+  other_headroom_percent: 10
+
+guardrails:
+  allowed_resource_types: []      # varsayılan yasak listesi tamamen etkin
