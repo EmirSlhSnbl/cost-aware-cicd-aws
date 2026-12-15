@@ -1,16 +1,69 @@
 {% extends "base.html" %}
 {% block title %}Ürünler · Kitap Durağı{% endblock %}
 {% block content %}
-<h1>Ürünler</h1>
+<div class="section-head" style="margin-top:0">
+  <div>
+    <h1>Teknik Kitap Kataloğu</h1>
+    <p>{{ products|length }} kitap listeleniyor{% if active_category %} · Kategori: <strong>{{ active_category }}</strong>{% endif %}{% if q %} · Arama: <strong>"{{ q }}"</strong>{% endif %}</p>
+  </div>
+</div>
+
+<div class="pills" aria-label="Kategori filtresi">
+  <a class="pill {% if not active_category %}active{% endif %}" href="/urunler{% if q %}?q={{ q|urlencode }}{% endif %}">Tümü</a>
+  {% for cat in categories %}
+    <a class="pill {% if active_category == cat %}active{% endif %}" href="/urunler?kategori={{ cat|urlencode }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}{% if active_sort %}&amp;sirala={{ active_sort|urlencode }}{% endif %}">{{ cat }}</a>
+  {% endfor %}
+</div>
+
+<div class="toolbar">
+  <form class="toolbar-form" action="/urunler" method="get">
+    {% if active_category %}<input type="hidden" name="kategori" value="{{ active_category }}">{% endif %}
+    <input type="search" name="q" value="{{ q }}" placeholder="Başlık, yazar veya konu ara…">
+    <select name="sirala" aria-label="Sıralama">
+      <option value="" {% if not active_sort %}selected{% endif %}>Önerilen Sıralama</option>
+      <option value="puan" {% if active_sort == 'puan' %}selected{% endif %}>En Yüksek Puan</option>
+      <option value="fiyat-artan" {% if active_sort == 'fiyat-artan' %}selected{% endif %}>Fiyat: Artan</option>
+      <option value="fiyat-azalan" {% if active_sort == 'fiyat-azalan' %}selected{% endif %}>Fiyat: Azalan</option>
+    </select>
+    <button type="submit">Uygula</button>
+    {% if q or active_category or active_sort %}
+      <a class="btn btn-outline" href="/urunler">Sıfırla</a>
+    {% endif %}
+  </form>
+</div>
+
+{% if products %}
 <div class="grid">
 {% for p in products %}
-  <article class="card">
-    <small>{{ p.category }}</small>
-    <h3><a href="/urun/{{ p.id }}">{{ p.name }}</a></h3>
-    <p>{{ p.desc }}</p>
-    <b>{{ "%.2f"|format(p.price) }} ₺</b>
-    <button class="add" data-id="{{ p.id }}">Sepete ekle</button>
+  <article class="card book-card">
+    <a class="book-cover" href="/urun/{{ p.id }}" style="background:linear-gradient(135deg,{{ p.cover_from }},{{ p.cover_to }})">
+      <div class="cover-top">
+        <span>{{ p.category }}</span>
+        {% if p.badge %}<span class="cover-badge">{{ p.badge }}</span>{% endif %}
+      </div>
+      <div class="cover-title">{{ p.name }}</div>
+      <div class="cover-author">{{ p.author }}</div>
+    </a>
+    <div class="book-body">
+      <div class="book-meta">
+        <span>{{ p.pages }} sayfa · {{ p.year }}</span>
+        <span class="rating">★ {{ "%.1f"|format(p.rating) }} ({{ p.reviews }})</span>
+      </div>
+      <h3><a href="/urun/{{ p.id }}">{{ p.name }}</a></h3>
+      <p class="book-desc">{{ p.desc }}</p>
+      <div class="book-foot">
+        <span class="price">{{ "%.2f"|format(p.price) }} ₺</span>
+        <button type="button" class="add" data-id="{{ p.id }}">Sepete Ekle</button>
+      </div>
+    </div>
   </article>
 {% endfor %}
 </div>
+{% else %}
+<div class="card" style="text-align:center;padding:2.25rem">
+  <h2>Aramanızla eşleşen kitap bulunamadı</h2>
+  <p style="color:var(--muted)">Farklı bir anahtar kelime deneyin veya tüm kataloğu görüntüleyin.</p>
+  <a class="btn" href="/urunler">Tüm Kitapları Göster</a>
+</div>
+{% endif %}
 {% endblock %}
