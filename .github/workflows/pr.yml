@@ -191,7 +191,34 @@ jobs:
             --config ../finops-guard.yml \
             --out-json /tmp/infracost-gate.json \
             --out-md /tmp/forecast.md
+      
+      - name: AI cost advisor (advisory, never blocks)
+        continue-on-error: true
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: python ml/advisor.py --forecast-json /tmp/infracost-gate.json --config finops-guard.yml --out-md /tmp/advisor.md
 
+      - name: Post AI advisor comment
+        if: always()
+        continue-on-error: true
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const marker = '<!-- finops-guard-advisor -->';
+            const path = '/tmp/advisor.md';
+            const body = fs.existsSync(path) ? fs.readFileSync(path, 'utf8').trim() : '';
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
+            const old = comments.find(c => c.body && c.body.includes(marker));
+            if (!body) {
+              if (old) await github.rest.issues.deleteComment({ owner, repo, comment_id: old.id });
+              return;
+            }
+            const text = marker + '\n' + body;
+            if (old) await github.rest.issues.updateComment({ owner, repo, comment_id: old.id, body: text });
+            else await github.rest.issues.createComment({ owner, repo, issue_number, body: text });
       - name: Post FinOps Guard comment
         env:
           GH_TOKEN: ${{ github.token }}
