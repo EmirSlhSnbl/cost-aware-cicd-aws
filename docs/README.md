@@ -28,13 +28,14 @@ main dalına birleşince (deploy.yml):
    cost_snapshot (/admin) ─► ECR (sha-<7>) ─► terraform apply ─► /health & /version
                                                                      └─ hata -> otomatik rollback
 
-Dağıtım sonrası & Şablonlaştırma:
-   nightly-teardown.yml (23:30 TR) · ml/anomaly.py · ml/validate.py · workflow_call + bootstrap.ps1
+Dağıtım sonrası, Şablonlaştırma & Bildirim:
+   nightly-teardown.yml (23:30 TR) · ml/anomaly.py · ml/validate.py · workflow_call + bootstrap.ps1 · n8n Telegram Bot ($0)
 ```
 
 ## Rehberler ve Haftalık Notlar
 
 - **Yeni Projeye Kurulum Rehberi:** [kurulum-rehberi.md](kurulum-rehberi.md) (`workflow_call`, `solo`/`startup`/`enterprise` ön ayarları, `scripts/bootstrap.ps1`)
+- **Yerel n8n Telegram FinOps Botu:** [../n8n/README.md](../n8n/README.md) (`01:00` günlük, Pazartesi haftalık, aylık, 15 dk hata izleyicisi ve `/durum`, `/24s`, `/hafta`, `/ay`, `/ozet` komutları)
 
 | Hafta | Konu | Durum | Belge |
 |---|---|---|---|
@@ -50,7 +51,7 @@ Dağıtım sonrası & Şablonlaştırma:
 | 11 | Sıfır-izinli `/admin` maliyet panosu ve CI `cost_snapshot.json` üretimi | ✅ Tamam | [hafta-11.md](hafta-11.md) |
 | 12 | Günlük maliyet anomalisi tespiti (Medyan+MAD, burn-rate) ve gerçek fatura doğrulama | ✅ Tamam | [hafta-12.md](hafta-12.md) |
 | 13 | Salt-okunur AI Maliyet Danışmanı (prompt injection ve halüsinasyon filtreli) | ✅ Tamam | [hafta-13.md](hafta-13.md) |
-| 14 | Şablonlaştırma (`workflow_call`, `templates/`, `bootstrap.ps1`) ve sıfırdan depoda canlı doğrulama | ✅ Tamam | [hafta-14.md](hafta-14.md) |
+| 14 | Şablonlaştırma (`workflow_call`, `templates/`, `bootstrap.ps1`), sıfırdan depoda canlı test ve yerel `n8n` Telegram Botu | ✅ Tamam | [hafta-14.md](hafta-14.md) |
 
 ## Kullanılan araçlar ve sürümler
 
