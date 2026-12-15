@@ -25,7 +25,7 @@ import forecast_pr as fp
 MODEL = "claude-haiku-5-5"
 API_URL = "https://api.anthropic.com/v1/messages"
 API_VERSION = "2023-06-01"
-MAX_TOKENS = 400
+MAX_TOKENS = 512
 TIMEOUT_S = 20
 MAX_RESOURCES = 20
 MAX_CHARS = 900
@@ -99,6 +99,7 @@ def call_model(facts: dict, api_key: str, opener=urllib.request.urlopen) -> str:
         {
             "model": MODEL,
             "max_tokens": MAX_TOKENS,
+            "thinking": {"type": "disabled"},
             "system": SYSTEM_PROMPT,
             "messages": [
                 {
@@ -121,11 +122,17 @@ def call_model(facts: dict, api_key: str, opener=urllib.request.urlopen) -> str:
     )
     with opener(request, timeout=TIMEOUT_S) as response:
         payload = json.loads(response.read().decode("utf-8"))
-    return "".join(
+    text = "".join(
         block.get("text", "")
         for block in payload.get("content", [])
         if block.get("type") == "text"
     )
+    if not text.strip():
+        types = [block.get("type") for block in payload.get("content", [])]
+        print(
+            f"empty model text: stop_reason={payload.get('stop_reason')!r} blocks={types!r}"
+        )
+    return text
 
 
 def render_markdown(advice: str) -> str:
