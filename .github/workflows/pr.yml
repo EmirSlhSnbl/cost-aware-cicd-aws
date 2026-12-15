@@ -191,6 +191,15 @@ jobs:
             --config ../finops-guard.yml \
             --out-json /tmp/infracost-gate.json \
             --out-md /tmp/forecast.md
+
+     
+      - name: Debug dosya yapısı
+        run: |
+           pwd
+           ls -la
+           ls -la ml || true
+           git ls-files | grep -i advisor || echo "advisor git'te yok"
+           git log -1 --oneline
       
       - name: AI cost advisor (advisory, never blocks)
         continue-on-error: true
