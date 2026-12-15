@@ -1,14 +1,14 @@
 # FinOps Guard
 
-**Yapay zekâ destekli, maliyet farkındalıklı CI/CD platformu (AWS)**
+**Yapay zekâ destekli, maliyet farkındalıklı CI/CD platformu (AWS & Terraform)**
 
 [![PR checks](https://github.com/EmirSlhSnbl/cost-aware-cicd-aws/actions/workflows/pr.yml/badge.svg)](https://github.com/EmirSlhSnbl/cost-aware-cicd-aws/actions/workflows/pr.yml)
 
 Beykoz Üniversitesi, Mühendislik ve Mimarlık Fakültesi bitirme projesi (2026).
 
-> Bulutta bir ayarı değiştirdiğinizde faturanın ne kadar artacağını ay sonunda değil, **değişikliği yaptığınız anda** görün. Bütçeyi aşan değişiklik birleştirilmeden otomatik olarak durdurulur.
+> Bulutta bir ayarı değiştirdiğinizde faturanın ne kadar artacağını ay sonunda değil, **değişikliği yaptığınız anda (Pull Request)** görün. Bütçeyi veya mimari kuralları aşan değişiklik birleştirilmeden otomatik olarak durdurulur.
 
-*English summary: FinOps Guard is a cost-aware CI/CD pipeline for AWS. On every pull request it estimates the monthly cost of infrastructure changes (Infracost), enforces a budget policy (OPA/Conftest), runs security scans (Checkov, Trivy), and after merge deploys to ECS Fargate with health checks and automatic rollback. A Python ML layer forecasts a P90 cost upper bound (trained on simulated billing data so far).*
+*English summary: FinOps Guard is an AI-assisted Shift-Left FinOps CI/CD platform for AWS and Terraform. On every pull request it computes the monthly cost diff (Infracost), predicts a P90 upper bound with savings tips, runs a read-only hallucination-filtered AI cost advisor, enforces configurable OPA/Conftest budget and guardrail policies, and scans infrastructure and container images (Checkov, Trivy). After merge it deploys to ECS Fargate with health checks, automatic rollback, a zero-IAM `/admin` cost dashboard, and nightly dev teardown—and can be adopted by any repository via a reusable GitHub Actions workflow (`workflow_call`) and `scripts/bootstrap.ps1`.*
 
 ---
 
@@ -19,117 +19,139 @@ Beykoz Üniversitesi, Mühendislik ve Mimarlık Fakültesi bitirme projesi (2026
 3. [Proje durumu](#proje-durumu)
 4. [Özellikler](#özellikler)
 5. [Depo yapısı](#depo-yapısı)
-6. [Kurulum](#kurulum)
-7. [Kullanım ve demo senaryoları](#kullanım-ve-demo-senaryoları)
-8. [Yapılandırma](#yapılandırma-finops-guardyml)
-9. [Yapay zekâ katmanı](#yapay-zekâ-katmanı)
-10. [Güvenlik](#güvenlik)
-11. [Maliyet uyarısı](#maliyet-uyarısı)
-12. [Testler](#testler)
-13. [Yol haritası](#yol-haritası)
+6. [Yeni bir projeye kurulum (Şablon)](#yeni-bir-projeye-kurulum-şablon)
+7. [Bu deponun kurulumu](#bu-deponun-kurulumu)
+8. [Kullanım ve kanıtlanan demo senaryoları](#kullanım-ve-kanıtlanan-demo-senaryoları)
+9. [Yapılandırma (`finops-guard.yml`)](#yapılandırma-finops-guardyml)
+10. [Yapay zekâ, tahmin ve anomali katmanı](#yapay-zekâ-tahmin-ve-anomali-katmanı)
+11. [Güvenlik](#güvenlik)
+12. [Maliyet uyarısı](#maliyet-uyarısı)
+13. [Testler](#testler)
 14. [Sınırlılıklar](#sınırlılıklar)
-15. [Kaynaklar](#kaynaklar)
 
 ---
 
 ## Problem
 
-Bulut esnektir ama bu esneklik, tek bir yapılandırma satırının (örneğin bir görevin vCPU sayısının) aylık faturayı katlayabilmesi anlamına gelir. Fatura çoğu zaman ay sonunda fark edilir; değişikliği yapan kişi ile sonucu görecek kişi arasında haftalar geçer.
+Bulut esnektir; ancak bu esneklik, tek bir yapılandırma satırının (örneğin bir Fargate görevinin vCPU/bellek değeri, görev sayısı veya yanlışlıkla eklenen bir NAT Gateway/RDS) aylık faturayı katlayabilmesi anlamına gelir. Fatura çoğu zaman ay sonunda fark edilir; değişikliği yapan geliştirici ile sonucu gören ekip arasında haftalar geçer.
 
-FinOps Guard bu **geri bildirim gecikmesini** kapatır: maliyet bilgisini ve maliyet politikasını, değişikliğin yapıldığı ana (pull request) taşır.
+**FinOps Guard** bu geri bildirim gecikmesini kapatır (**Shift-Left FinOps**): maliyet tahminini, bütçe kapısını ve güvenlik kontrollerini değişikliğin yapıldığı ana (Pull Request) taşır.
 
 ## Nasıl çalışır
 
 ```mermaid
 flowchart LR
-    A[Geliştirici PR açar] --> B[Test ve lint]
-    B --> C[Terraform plan]
-    C --> D[Infracost: aylık maliyet tahmini]
-    D --> E{OPA bütçe kapısı}
-    E -- bütçe aşıldı --> X[Merge engellenir]
-    E -- uygun --> F[Checkov + Trivy güvenlik]
-    F --> G[Merge → main]
-    G --> H[Docker build + ECR push]
-    H --> I[Terraform apply: ECS Fargate]
-    I --> J{Sağlık testi}
-    J -- başarılı --> K[Bildirim]
-    J -- başarısız --> L[Otomatik geri alma]
+    A[Geliştirici PR açar] --> B[app: Ruff + Pytest ≥%90 + Docker smoke + ML test]
+    A --> C[terraform: OIDC plan + OPA etiket/yasak/boyut]
+    A --> D[infracost: Fark + P90 + AI Danışman + OPA bütçe]
+    A --> E[security: Checkov + Trivy]
+    B & C & D & E -->|4/4 yeşil değil| X[Ruleset: Merge engellenir]
+    B & C & D & E -->|4/4 yeşil| G[Merge → main]
+    G --> H[deploy.yml: /admin snapshot + ECR push + ECS Fargate]
+    H --> J{Sağlık & sürüm testi}
+    J -- başarılı --> K[Bildirim + Çalışan servis]
+    J -- başarısız --> L[ECS Circuit Breaker + Terraform Rollback]
+    K -. 23:30 TR .-> M[nightly-teardown.yml: terraform destroy]
 ```
 
-Örnek: bir demo PR'da görev boyutu artırıldığında Infracost tahmini **11 $ → 245 $** olmuş ve 30 $'lık bütçe politikası birleştirmeyi engellemiştir.
+Örnek: demo PR'larında görev boyutu artırıldığında Infracost tahmini **10,36 $ → 244,55 $ (+%2.260)** olmuş, 30 $'lık `solo` bütçe politikası birleştirmeyi merge öncesi otomatik engellemiştir.
 
 ## Proje durumu
 
-| Alan | Durum |
-|---|---|
-| AWS güvenlik temeli, bütçe uyarısı, Flask uygulaması, Docker | ✅ Tamamlandı |
-| Terraform altyapısı (network, ECR, ECS Fargate) ve GitHub OIDC | ✅ Tamamlandı |
-| PR iş akışı, zorunlu denetimler (Ruleset), Infracost yorumu | ✅ Tamamlandı |
-| OPA/Conftest bütçe ve Terraform politikaları, Checkov, Trivy | ✅ Tamamlandı |
-| Otomatik dağıtım, sağlık testi, geri alma, bildirim, teardown | ✅ Tamamlandı |
-| Benzetilmiş fatura veri katmanı (`ml/`) | ✅ Tamamlandı |
-| P90 tahmin modelleri (kantil regresyonu + uyumlu kalibrasyon) | ✅ Tamamlandı (benzetim verisi) |
-| Yapılandırılabilir bütçe politikası (`finops-guard.yml`) ve örnek site | 🔄 Devam ediyor |
-| Kaynak bazlı fiyat dökümü: ALB, RDS, S3, DynamoDB (Terraform anahtarları) | 🗓 Planlandı |
-| P90 tahmininin PR yorumuna ve bütçe kapısına bağlanması, tasarruf önerisi | 🗓 Planlandı |
-| Otomatik kapatma (dev ortamı) | 🗓 Planlandı |
-| `/admin` maliyet panosu | 🗓 Planlandı |
-| Anomali tespiti, gerçek veriyle doğrulama | 🗓 Planlandı |
-| AI Maliyet Danışmanı (salt okunur, ölçümlü) | 🗓 Planlandı |
-| Şablon depo ve bootstrap betiği | 🗓 Planlandı |
+| Hafta | Alan | Durum |
+|---|---|---|
+| 1 | AWS güvenlik temeli, bütçe alarmı, Flask uygulaması, multi-stage Docker | ✅ Tamamlandı |
+| 2 | Modüler Terraform altyapısı (`network`, `ecr`, `ecs`) ve GitHub OIDC (`plan`/`apply`) | ✅ Tamamlandı |
+| 3 | PR iş akışı, Infracost maliyet yorumu, sayısal ID'li OIDC, `main` Ruleset | ✅ Tamamlandı |
+| 4 | OPA/Conftest bütçe ve Terraform politikaları, Checkov, Trivy, 4 demo PR | ✅ Tamamlandı |
+| 5 | Otomatik dağıtım (`deploy.yml`), sağlık/sürüm testi, otomatik rollback, `teardown.yml` | ✅ Tamamlandı |
+| 6–7 | Maliyet benzetici, yük/CloudWatch metrik araçları ve P90 tahmin modelleri (`ml/`) | ✅ Tamamlandı |
+| 8 | `finops-guard.yml` yapılandırılabilir bütçe, Kitap Durağı sitesi, ALB/RDS/S3+DynamoDB anahtarları | ✅ Tamamlandı |
+| 9 | P90 tahmininin PR yorumuna ve bütçe kapısına (`gate: max`) bağlanması, tasarruf önerileri | ✅ Tamamlandı |
+| 10 | Gece otomatik kapatma (`nightly-teardown.yml`) ve yapılandırılabilir yasaklı kaynak korumaları | ✅ Tamamlandı |
+| 11 | Sıfır-izinli `/admin` maliyet panosu ve CI `cost_snapshot.json` üretimi | ✅ Tamamlandı |
+| 12 | Günlük anomali tespiti (Medyan+MAD, burn-rate) ve gerçek fatura doğrulama (`anomaly.py`, `validate.py`) | ✅ Tamamlandı |
+| 13 | Salt-okunur, prompt-injection ve halüsinasyon filtreli AI Maliyet Danışmanı (`advisor.py`) | ✅ Tamamlandı |
+| 14 | Şablonlaştırma (`workflow_call`, profil ön ayarları, `bootstrap.ps1`, rehber) + sıfırdan depoda canlı test | ✅ Tamamlandı |
 
 ## Özellikler
 
-**Maliyet kontrolü**
-- Her PR'da Infracost ile aylık maliyet tahmini ve PR yorumu.
-- OPA/Conftest ile bütçe politikası: `deny` (engelle) ve `warn` (uyar).
-- Politika birim testleri.
+**Maliyet kontrolü ve politika**
+- Her PR'da Infracost ile önce/sonra aylık maliyet farkı yorumu ve FinOps Guard P90 üst sınır tablosu + kural tabanlı tasarruf önerileri.
+- `finops-guard.yml` ile politika koduna dokunmadan profil (`solo`, `startup`, `enterprise`), ortam, bütçe tavanı, `block`/`warn` modu, kapı ölçütü (`total`/`p90`/`max`), artış yüzdesi ve yasaklı kaynak istisnaları yönetimi.
+- Fail-closed OPA/Conftest bütçe ve Terraform plan kuralları (`tags`, `forbidden`, `sizing`) ve 41 Rego birim testi.
 
 **Güvenlik**
-- Checkov ile Terraform taraması (gerekçeli istisnalar `.checkov.yaml` içinde).
-- Trivy ile konteyner imajı taraması (CRITICAL/HIGH).
-- AWS'ye kalıcı anahtar olmadan, GitHub OIDC ile bağlanma; PR için yalnızca *plan*, `main` için *apply* rolü.
-- Dal koruma (Ruleset) ile dört zorunlu denetim: `app`, `terraform`, `infracost`, `security`.
+- AWS'ye kalıcı anahtar olmadan GitHub OIDC ile bağlanma; sayısal GitHub owner/repo ID'sine kilitli ayrı `plan` (salt-okunur) ve `apply` (`main`) rolleri.
+- Checkov ile katı mod (`soft_fail: false`) Terraform taraması ve `.checkov.yaml` içinde gerekçeli risk kabulleri.
+- Trivy (SHA256 doğrulamalı kurulum) ile CRITICAL/HIGH Docker imaj taraması; root olmayan (`appuser`) multi-stage imaj.
+- `main` dalında 4 zorunlu Ruleset denetimi: `app`, `terraform`, `infracost`, `security`.
 
-**Dağıtım ve güvenilirlik**
-- Merge sonrası otomatik dağıtım (imaj etiketi `sha-<7 karakter>`, ECR etiketleri değiştirilemez).
-- ECS devre kesici (circuit breaker) ve sağlık testi; başarısız sürümde önceki sürüme otomatik geri alma.
-- Elle çalıştırılan `teardown` iş akışı ile tüm kaynakların kaldırılması.
+**Dağıtım, güvenilirlik ve maliyet sızıntısı koruması**
+- Değişmez `sha-<7>` ECR imaj etiketleri, ECS devre kesicisi (circuit breaker), `/health` + `/version` duman testi ve hatalı sürümde otomatik önceki sürüme rollback.
+- Her gece 23:30 (İstanbul) çalışan `nightly-teardown.yml` ile unutulan `dev` kaynaklarının otomatik silinmesi (`KEEP_DEV_UP=true` ile demo duraklatması) ve elle onaylı `teardown.yml`.
+- AWS'e bağlanmadan CI anlık görüntüsüyle çalışan Basic Auth korumalı `/admin` maliyet panosu.
 
-**Yapay zekâ**
-- Statik tahmin, oran-kantil kuralı ve gradyan artırma kantil regresyonu karşılaştırması.
-- Uyumlu (conformal) kalibrasyon; pinball kaybı ve P90 kapsaması ile değerlendirme.
+**Yapay zekâ ve analitik**
+- Benzetilmiş fatura verisiyle kalibre edilmiş P90 oran-kantil tahmini ve kural tabanlı tasarruf fikirleri (`ml/forecast_pr.py`).
+- Salt-okunur, araçsız, prompt-injection korumalı ve tüm dolar tutarlarını doğrulayan AI Maliyet Danışmanı (`ml/advisor.py`) — asla PR engellemez.
+- AWS Cost Explorer CSV verisinde Medyan + MAD anomali tespiti, ay sonu burn-rate projeksiyonu (`ml/anomaly.py`) ve gerçek fatura karşılaştırması (`ml/validate.py`).
+
+**Yeniden kullanılabilir şablon**
+- Herhangi bir AWS + Terraform deposundan tek blokla çağrılabilen `.github/workflows/finops-guard.yml` (`workflow_call`), `templates/` profil ön ayarları ve tek komutluk `scripts/bootstrap.ps1`.
 
 ## Depo yapısı
 
-```
+```text
 .
 ├── .github/workflows/
-│   ├── pr.yml          # PR denetimleri (app, terraform, infracost, security)
-│   ├── deploy.yml      # main'e merge sonrası dağıtım, sağlık testi, geri alma
-│   └── teardown.yml    # elle çalışan yıkma iş akışı
-├── app/                # Flask uygulaması, Dockerfile, testler
+│   ├── pr.yml                 # Bu deponun PR denetimleri (app, terraform, infracost, security)
+│   ├── finops-guard.yml       # Başka depolar için yeniden kullanılabilir workflow (workflow_call)
+│   ├── deploy.yml             # main'e merge sonrası /admin snapshot, ECR, ECS, sağlık testi, rollback
+│   ├── teardown.yml           # Elle onaylı ("destroy") dev ortamı temizliği
+│   └── nightly-teardown.yml   # Her gece 23:30 TR otomatik dev ortamı yıkımı
+├── app/                       # Flask Kitap Durağı uygulaması, /admin panosu, Dockerfile, 33 test
 ├── terraform/
-│   ├── bootstrap/      # S3 durum bucket'ı, OIDC sağlayıcısı ve roller
-│   ├── modules/        # network, ecr, ecs
-│   └── envs/dev/       # dev ortamı
+│   ├── bootstrap/             # S3 remote state, OIDC sağlayıcısı ve plan/apply rolleri
+│   ├── modules/               # network, ecr, ecs + opsiyonel alb, rds, storage (S3 + DynamoDB)
+│   └── envs/dev/              # dev ortamı (enable_alb, enable_rds, enable_storage bayrakları)
 ├── policy/
-│   ├── cost/           # bütçe politikası (Rego) ve testleri
-│   └── terraform/      # Terraform plan politikaları
-├── ml/                 # benzetici, özellikler, modeller, değerlendirme, testler
-├── finops-guard.yml    # yapılandırma (bütçe, profil, ortam)  [geliştiriliyor]
-├── .checkov.yaml
-└── docs/               # haftalık notlar
+│   ├── cost/                  # OPA bütçe politikası (budget.rego) ve 23 birim testi
+│   └── terraform/             # tags, forbidden, sizing politikaları ve 18 birim testi
+├── ml/                        # pricing, simulate, evaluate, forecast_pr, anomaly, validate, advisor, make_snapshot (90 test)
+├── templates/                 # solo / startup / enterprise finops-guard.yml ön ayarları + caller-pr.yml
+├── scripts/
+│   └── bootstrap.ps1          # Yeni projeye tek komutluk kurulum betiği (-DryRun, -ShowOidcIds, -SetupGitHub)
+├── docs/                      # Hafta 1–14 geliştirme notları ve kurulum-rehberi.md
+├── finops-guard.yml           # Politika ve tahmin yapılandırması
+├── .checkov.yaml              # Gerekçeli Checkov risk kabulleri
+└── .trivyignore               # Geçici CVE kaydı
 ```
 
-## Kurulum
+## Yeni bir projeye kurulum (Şablon)
+
+Başka bir AWS + Terraform deposuna FinOps Guard'ı tek komutla kurmak için:
+
+```powershell
+# Önce ne yapacağını görmek için:
+.\scripts\bootstrap.ps1 -TargetDir C:\dev\yeni-proje -Profile solo -TerraformDir terraform/envs/dev -DryRun
+
+# Kurulumu uygula (finops-guard.yml + .github/workflows/finops-guard.yml üretir):
+.\scripts\bootstrap.ps1 -TargetDir C:\dev\yeni-proje -Profile solo -TerraformDir terraform/envs/dev
+```
+
+Ayrıntılı adımlar, manuel `workflow_call` kullanımı, OIDC kurulumu ve sorun giderme için **[docs/kurulum-rehberi.md](docs/kurulum-rehberi.md)** dosyasına bakın.
+
+> Bu şablon, sıfırdan oluşturulan `EmirSlhSnbl/finops-guard-deneme` deposunda canlı test edilmiştir: ucuz PR (#1) 18 saniyede yeşil geçerken, 5 görevli Fargate PR'ı (#2, +234 $ → 244,55 $/ay) 21 saniyede 30 $ `solo` kapısına takılarak engellenmiştir.
+
+## Bu deponun kurulumu
 
 > Bu depo bir AWS hesabına bağlanır. Yanlış yapılandırma ücret doğurabilir; önce [Maliyet uyarısı](#maliyet-uyarısı) bölümünü okuyun.
 
 **Önkoşullar:** AWS hesabı (bütçe uyarısı açık), GitHub hesabı, Terraform ≥ 1.10, Python 3.12, Docker, Infracost hesabı (ücretsiz API anahtarı).
 
 1. Depoyu çatallayın ya da kopyalayın.
-2. `terraform/bootstrap` ile durum bucket'ını ve OIDC rollerini (plan/apply) oluşturun. Rol ilkeleri GitHub kimliğini (`sub`) **sayısal ID** ile doğrular.
+2. `terraform/bootstrap` ile S3 state bucket'ını ve OIDC rollerini (`plan`/`apply`) oluşturun. Rol güven ilkeleri GitHub `sub` kimliğini **sayısal owner/repo ID** ile doğrular (`.\scripts\bootstrap.ps1 -ShowOidcIds` ile öğrenebilirsiniz).
 3. GitHub deposunda şunları tanımlayın:
 
    | Tür | Ad | Açıklama |
@@ -137,26 +159,28 @@ flowchart LR
    | Repository **Variable** | `AWS_PLAN_ROLE_ARN` | PR'larda kullanılan salt-okunur plan rolü |
    | Repository **Variable** | `AWS_APPLY_ROLE_ARN` | `main` için apply rolü |
    | Repository **Secret** | `INFRACOST_API_KEY` | Infracost API anahtarı |
+   | Repository **Secret** | `ANTHROPIC_API_KEY` | *(İsteğe bağlı)* AI Maliyet Danışmanı için |
+   | Repository **Secret** | `MAIL_USERNAME` / `MAIL_APP_PASSWORD` | *(İsteğe bağlı)* Dağıtım/yıkım e-posta bildirimi |
 
-   Bildirim sırları (e-posta/webhook) isteğe bağlıdır; boşsa bildirim adımları atlanır.
-4. `main` dalı için bir Ruleset oluşturun ve dört denetimi zorunlu kılın (`app`, `terraform`, `infracost`, `security`).
-5. İlk PR'ı açın; Infracost yorumu ve bütçe kapısı otomatik çalışır.
+4. `main` dalı için bir Ruleset oluşturun ve dört denetimi zorunlu kılın: `app`, `terraform`, `infracost`, `security`.
+5. İlk PR'ı açın; Infracost, P90 ve bütçe kapısı otomatik çalışır.
 
-> **Sır yönetimi:** Hesap kimliği, IP adresi, anahtar ve parola depoya yazılmaz. Rol ARN'leri Variable, anahtarlar Secret olarak tutulur.
+## Kullanım ve kanıtlanan demo senaryoları
 
-## Kullanım ve demo senaryoları
+| Senaryo | Değişiklik | Gözlenen Sonuç |
+|---|---|---|
+| **1. Bütçe aşımı** | `desired_count = 5`, 1 vCPU / 4 GB Fargate | Infracost **11 $ → 245 $ (+%2.260)**; OPA 30 $ kapısı merge'i kilitledi |
+| **2. Yasaklı kaynak** | `aws_lb` (ALB, ~$20, bütçe altı) | Hem `terraform` (OPA) hem `security` (Checkov) yakaladı (**çok katmanlı savunma**) |
+| **3. Eksik etiket** | `Owner` etiketi kaldırıldı | OPA etiket politikası 13 kaynağın tamamını reddetti |
+| **4. Hatalı sürüm geri alma** | `CHAOS_UNHEALTHY=1` dağıtımı | `/health` 503 → ECS circuit breaker + Terraform rollback önceki sürüme döndü |
+| **5. Normal PR** | Küçük kod/doküman değişikliği | 4/4 kontrol yeşil; merge sonrası otomatik ECR + ECS Fargate dağıtımı |
+| **6. Şablon canlı testi** | Sıfırdan `finops-guard-deneme` deposu | `bootstrap.ps1` kurulumu sonrası PR #1 (10,36 $) ✅, PR #2 (244,55 $) ❌ engellendi |
 
-1. **Pahalı değişiklik engellenir:** Görev boyutunu büyüten bir PR açın. Infracost yorumu önce/sonra fiyatı gösterir, bütçe politikası denetimi kırmızıya döner, merge engellenir.
-2. **Güvenli değişiklik geçer:** Küçük bir kod değişikliği tüm denetimleri geçer; merge sonrası otomatik dağıtım yapılır.
-3. **Hatalı sürüm geri alınır:** `CHAOS_UNHEALTHY=1` ile sağlıksız bir sürüm yayınlanır; sağlık testi/devre kesici başarısız olur ve sistem önceki sürüme döner.
-
-Uygulama uçları: `/health`, `/version`, `/work?ms=1..500` (yük üretmek için).
+Uygulama uçları: `/` (Kitap Durağı), `/urunler`, `/sepet`, `/health`, `/version`, `/work?ms=1..500`, `/admin` (`ADMIN_TOKEN` tanımlıysa).
 
 ## Yapılandırma (`finops-guard.yml`)
 
-> Bu bölüm geliştirme aşamasındadır (Hafta 8).
-
-Politika **kodu** ile politika **değerleri** ayrıdır. Bütçe ve davranış, politika dosyasına dokunmadan yapılandırmayla değişir:
+Politika **kodu** ile politika **değerleri** ayrıdır:
 
 ```yaml
 profile: solo            # solo | startup | enterprise
@@ -166,6 +190,7 @@ budget:
   monthly_usd: 30
   mode: block            # block = engelle, warn = yalnızca uyar
   warn_at_percent: 80
+  gate: max              # total (Infracost) | p90 (model) | max (büyüğü)
 
 environments:
   dev:  { monthly_usd: 30 }
@@ -173,79 +198,71 @@ environments:
 
 rules:
   max_increase_percent: 0   # 0 = kapalı
+
+forecast:
+  other_headroom_percent: 10
+
+guardrails:
+  allowed_resource_types: []
 ```
 
-Öncelik: `environments` > `budget` > `profile` > yerleşik varsayılan. Maliyet verisi okunamazsa politika **güvenli tarafta** kalır ve PR'ı reddeder (fail-closed).
+Öncelik: `environments` > `budget` > `profile` > yerleşik varsayılan. Maliyet verisi okunamazsa politika **fail-closed** davranır ve PR'ı reddeder.
 
-## Yapay zekâ katmanı
+## Yapay zekâ, tahmin ve anomali katmanı
 
-`ml/` dizini, gerçek fatura verisi olmadığı için **benzetilmiş Fargate faturaları** üzerinde çalışır. Tahmin hedefi, PR anında bilinen özelliklerle (ortam, vCPU, bellek, görev sayısı, çalışma süresi varsayımı) **%90 olasılıkla aşılmayacak aylık maliyet üst sınırıdır (P90)**. Gerçek çalışma süresi gibi gizli değişkenler model girdisi değildir (bilgi sızıntısı önlenir).
+- **P90 maliyet üst sınırı (`ml/forecast_pr.py`):** PR anında bilinen özelliklerle (ortam, vCPU, bellek, görev sayısı) faturanın %90 olasılıkla aşmayacağı üst sınırı hesaplar. Gizli çalışma süresi modele verilmez (bilgi sızıntısı önlenir). Benzetim test kümesinde (n = 400):
 
-Karşılaştırılan yöntemler: statik tahmin (730 saat), oran-kantil kuralı, gradyan artırma kantil regresyonu (log hedef, uyumlu kalibrasyon).
+  | Model | P90 kapsama (%) | Pinball kaybı |
+  |---|---:|---:|
+  | Statik (730 saat) | 80,8 *(prod: %4,1)* | 9,100 |
+  | **Oran-kantil kuralı** | **88,0** | **1,962** |
+  | GBM kantil regresyonu | 87,5 | 2,348 |
 
-Benzetim test kümesi (n = 400, tek bölünme) sonuçları:
-
-| Model | P90 kapsama (%) | Pinball kaybı |
-|---|---|---|
-| Statik (730 saat) | 80,8 | 9,100 |
-| Oran-kantil kuralı | 88,0 | 1,962 |
-| GBM kantil regresyonu | 87,5 | 2,348 |
-
-> **Dikkat:** Bu rakamlar benzetim verisine dayanır ve gerçek faturayı temsil etmez. Statik tahmin ortalamada %80,8 kapsıyor görünse de prod ortamında yalnızca %4,1 kapsar (dev ortamında aşırı, üretimde yetersiz kalır). Basit oran-kantil kuralı karmaşık modelden daha düşük kayıp verdi; bu yüzden kural tabanlı yedek mekanizma planlanmıştır. Gerçek veriyle doğrulama yol haritasındadır.
+  Daha düşük kayıp verdiği ve tamamen açıklanabilir olduğu için oran-kantil yöntemi (+ Fargate dışı kalemlere %10 headroom) seçilmiştir.
+- **Salt-okunur AI Maliyet Danışmanı (`ml/advisor.py`):** Tek çağrı, araçsız, asla PR engellemez (`fail-open`). Kaynak adlarını prompt injection'a karşı temizler; çıktıda geçen her dolar tutarını sistem sayılarıyla doğrular, uydurma sayı/link/HTML içeren yanıtları atar.
+- **Günlük anomali tespiti (`ml/anomaly.py`):** Cost Explorer CSV'sinden vergi kalemlerini ayırarak **Medyan + MAD** ile çok günlük maliyet sızıntılarını yakalar ve ay sonu burn-rate tahmini çıkarır.
+- **Gerçek fatura doğrulama (`ml/validate.py`):** Gerçek AWS faturasını Infracost tahmini, genel IPv4 saatlik ücreti ($0.005/saat) ve P90 kapsamasıyla karşılaştırır.
 
 ## Güvenlik
 
-- AWS erişimi kalıcı anahtarsız (GitHub OIDC); rol ayrımı: PR için *plan*, `main` için *apply*.
-- Checkov, Trivy ve politika denetimleri zorunlu; atlanan Checkov kuralları gerekçeleriyle belgelidir.
-- Konteyner imajları değiştirilemez etiketlerle yayınlanır; uygulama güvenlik başlıkları ve JSON günlük kullanır.
-- CI iş akışlarında en az yetki ilkesi izlenir (yalnızca gereken `permissions`).
-- **Bilinen not:** Bütçe politikası şu an PR dalındaki kopyadan okunur. Daha sıkı bir kurulumda politika ve yapılandırma taban daldan (`base`) okunmalıdır, aksi hâlde bir PR kendi bütçesini yükseltebilir.
+- Kalıcı AWS anahtarı yoktur (GitHub OIDC + sayısal owner/repo ID kilidi); PR için salt-okunur `plan`, `main` için `apply` rolü.
+- Checkov (katı mod), Trivy (CRITICAL/HIGH) ve OPA politika testleri zorunludur.
+- Yeniden kullanılabilir şablon (`finops-guard.yml`) yapılandırmayı kurcalamaya karşı öncelikle `base` dalından okur.
+- **Bilinen not:** Bu deponun kendi `pr.yml` iş akışında politika/yapılandırma şu an PR dalından okunur ve `apply` rolü geliştirme kolaylığı için geçici olarak geniş yetkidedir; üretimde `CODEOWNERS` koruması ve en az yetkili `apply` politikası uygulanmalıdır.
 
 ## Maliyet uyarısı
 
-Sistem düşük maliyet için yük dengeleyici ve NAT kullanmadan çalışır (0,25 vCPU, 0,5 GB Fargate, yaklaşık günde 0,45 $; fiyatlar yaklaşıktır ve bölgeye göre doğrulanmalıdır). Kullanmadığınız zaman:
+Varsayılan `dev` mimarisi NAT Gateway ve ALB olmadan çalışır (0,25 vCPU / 0,5 GB Fargate ≈ günde 0,45 $; `terraform.tfvars` içinde `desired_count = 0` tutulur).
 
-- GitHub → Actions → **Teardown** iş akışını çalıştırın (onay metni: `destroy`).
-- AWS Budgets uyarınızın açık olduğundan emin olun.
-
-ALB ve RDS gibi bileşenler eklendiğinde günlük maliyet artar; bunlar yalnızca demo ve ölçüm sırasında açılmalıdır.
+- `nightly-teardown.yml` her gece **23:30 (İstanbul)** dev ortamını otomatik yıkar (demo günlerinde `KEEP_DEV_UP=true` Variable'ı ile duraklatılabilir).
+- İstediğiniz an `GitHub → Actions → Tear down dev` iş akışını `destroy` onayıyla çalıştırabilirsiniz.
+- Opsiyonel `enable_alb` ve `enable_rds` bayrakları yalnızca demo ve ölçüm sırasında açılmalıdır.
 
 ## Testler
 
-| Küme | İçerik |
+Toplam **164 otomatik test fonksiyonu/kuralı** her PR'da çalışır:
+
+| Küme | Kapsam |
 |---|---|
-| Uygulama | 16 birim testi, %100 kapsama (kapsama kapısı: %90) |
-| Politika | Terraform ve bütçe politikaları için Rego birim testleri (`conftest verify`) |
-| ML | 33 test (veri katmanı ve modeller) |
-| Boru hattı | Konteyner duman testi, Terraform `fmt`/`validate`/`plan`, Checkov, Trivy |
+| **Uygulama (`app/`)** | **33 test fonksiyonu** (`test_main.py`: 12, `test_shop.py`: 6, `test_admin.py`: 15), zorunlu kapsam kapısı: **≥%90** |
+| **ML & AI (`ml/`)** | **90 test fonksiyonu** (`test_ml`: 18, `test_forecast_pr`: 13, `test_anomaly`: 22, `test_validate`: 17, `test_advisor`: 12, `test_make_snapshot`: 8) |
+| **Politika (`policy/`)** | **41 Rego testi** (`budget_test`: 23, `forbidden_test`: 10, `policy_test`: 8) — `conftest verify` |
+| **Boru hattı** | Konteyner duman testi, Terraform `fmt`/`validate`/`plan`, Checkov, Trivy |
 
 Yerelde (Windows/PowerShell, sanal ortam etkinken):
 
 ```powershell
 cd app
 python -m ruff check .
-python -m pytest -q
+python -m pytest --cov=main --cov=shop --cov=admin --cov-fail-under=90 -q
 ```
 
 > Windows Uygulama Denetimi `.exe` dosyalarını engelliyorsa `pytest` ve `ruff` yerine `python -m pytest` / `python -m ruff` kullanın.
 
-## Yol haritası
-
-| Hafta | İş |
-|---|---|
-| 1–7 | ✅ Güvenlik temeli, Terraform + OIDC, PR iş akışı, politikalar, dağıtım/geri alma, veri katmanı, P90 modelleri |
-| 8 | 🔄 Yapılandırılabilir bütçe politikası, kapsamlı örnek site, kaynak bazlı fiyat (ALB/RDS/S3/DynamoDB anahtarları) |
-| 9 | 🗓 P90 tahmini PR yorumuna ve bütçe kapısına bağlanır; tasarruf önerisi |
-| 10 | 🗓 Otomatik kapatma ve tasarruf ölçümü |
-| 11 | 🗓 `/admin` maliyet panosu |
-| 12 | 🗓 Anomali tespiti; gerçek veriyle doğrulama |
-| 13 | 🗓 AI Maliyet Danışmanı (salt okunur, ölçümlü, prompt injection önlemleriyle) |
-| 14 | 🗓 Şablonlaştırma (yeniden kullanılabilir iş akışı + bootstrap), final rapor ve sunum |
-
 ## Sınırlılıklar
 
-- Tahmin kesin fatura değildir; trafiğe bağlı kalemler (veri aktarımı, günlükleme, I/O) önceden bilinemez.
-- Modeller şu an benzetim verisiyle eğitilmiştir; sonuçlar gerçek veriyle doğrulanana kadar kesin sayılmamalıdır.
-- Yalnızca **AWS + Terraform** desteklenir; tek bulut ve tek hizmet türü (Fargate) üzerinde denenmiştir.
-- Tek geliştirici ve küçük bir uygulama ile sınanmıştır; büyük kurumsal ortamlara (çok hesaplı yapı, onay akışları, denetim kayıtları) genellenemez.
-- Fiyat bilgisi Infracost'un fiyat veritabanına bağlıdır.
+- Tahmin kesin fatura değildir; trafiğe bağlı kalemler (veri aktarımı, günlükleme, I/O) önceden kesin bilinemez.
+- P90 oranları şu an benzetim verisiyle kalibre edilmiştir; çok-aylı gerçek AWS faturalarıyla kalibrasyon gerektirir.
+- `/admin` panosu gerçek zamanlı AWS canlı akışı değil, dağıtım anında CI tarafından üretilen salt-okunur anlık görüntüdür.
+- Yalnızca **AWS + Terraform** ve tek hesaplı yapı üzerinde sınanmıştır; fiyat verisi Infracost veritabanına bağlıdır.
+- `ml/anomaly.py` şu an yerel CLI aracı olarak çalışır; günlük zamanlanmış Cost Explorer iş akışına bağlanması gelecek çalışmadır.

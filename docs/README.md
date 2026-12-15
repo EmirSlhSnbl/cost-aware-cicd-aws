@@ -1,81 +1,80 @@
 # FinOps Guard: Proje Dokümantasyonu
 
-**Yapay Zekâ Destekli Bulut Maliyeti Optimizasyonu ve Yönetim Platformu (AWS)**
+**Yapay Zekâ Destekli, Maliyet Farkındalıklı CI/CD Platformu (AWS)**
 
-Bu klasör, projenin haftalık geliştirme notlarını içerir. Notlar, final raporuna doğrudan aktarılabilecek biçimde yazılmıştır: her hafta için amaç, yapılanlar, alınan kararların gerekçesi, karşılaşılan hatalar ve çözümleri, kanıtlar (ekran görüntüleri ve log çıktıları) ve bilinen sınırlamalar yer alır.
+Bu klasör, projenin haftalık geliştirme notlarını ve yeni projeler için kurulum rehberini içerir. Notlar, bitirme raporuna doğrudan aktarılabilecek biçimde yazılmıştır: her aşama için amaç, yapılanlar, alınan kararların gerekçesi, karşılaşılan hatalar ve çözümleri, kanıtlar ve bilinen sınırlamalar yer alır.
 
 ## Proje ne yapıyor?
 
-Bulut maliyetleri genellikle para harcandıktan sonra, fatura geldiğinde fark edilir. FinOps Guard bu sırayı tersine çevirir: bir altyapı değişikliği (pull request) henüz **birleştirilmeden önce** aylık maliyete etkisini hesaplar, kurallara (bütçe, zorunlu etiket, yasaklı kaynak türleri, güvenlik taramaları) göre otomatik karar verir ve sonucu PR'ın üzerine yazar. Kurallara uymayan değişiklik `main` dalına giremez.
+Bulut maliyetleri genellikle para harcandıktan sonra, ay sonu faturası geldiğinde fark edilir. **FinOps Guard** bu sırayı tersine çevirir (**Shift-Left FinOps**): bir altyapı değişikliği (Pull Request) henüz `main` dalına birleştirilmeden önce aylık maliyet farkını (Infracost), gerçekçi P90 üst sınırını, tasarruf fikirlerini ve güvenlik/politika kurallarını otomatik olarak değerlendirir. Bütçe, etiket, yasaklı kaynak veya güvenlik kurallarını ihlal eden değişiklik birleştirilemez.
 
-Projenin ilerleyen aşamalarında bu karar mekanizmasına yapay zekâ eklenecektir: bir değişikliğin gerçekçi maliyet üst sınırını tahmin eden bir model (P90 tahmini), günlük maliyet verisinde anormal artışı yakalayan bir anomali tespit modeli ve kural tabanlı sisteme geri dönüş (fallback) mekanizması.
-
-Bu yaklaşıma **Shift-Left FinOps** denir: maliyet kontrolünü yazılım yaşam döngüsünün sonundan (fatura) başına (kod incelemesi) çekmek.
+Dağıtım sonrasında ise ECS devre kesicisi + otomatik geri alma (rollback), her gece 23:30 otomatik `dev` temizliği, AWS'e bağlanmadan CI anlık görüntüsüyle çalışan `/admin` maliyet panosu, Medyan+MAD tabanlı günlük anomali tespiti ve gerçek fatura doğrulama araçları devrededir.
 
 ## Genel mimari
 
-```
-Geliştirici ── PR açar ──► GitHub Actions
+```text
+Geliştirici ── PR açar ──► GitHub Actions (pr.yml / finops-guard.yml)
                               │
-                              ├─ app        : ruff (lint), pytest, docker build
-                              ├─ terraform  : fmt, init, validate, plan
-                              │                  └─ plan.json ─► Conftest kuralları
-                              │                       (etiket, yasaklı kaynak, boyut)
-                              ├─ infracost  : fiyat farkı ─► PR yorumu
-                              │                  └─ Conftest bütçe kuralı
-                              └─ security   : Checkov (Terraform), Trivy (Docker imajı)
+                              ├─ app        : ruff, pytest (≥%90 kapsama), Docker smoke, ml testleri
+                              ├─ terraform  : OIDC plan rolü -> fmt, validate, plan -> Conftest
+                              │               (etiket, yapılandırılabilir yasaklı kaynak, boyut)
+                              ├─ infracost  : maliyet farkı -> P90 tahmini + tasarruf önerisi
+                              │               -> salt-okunur AI Danışman -> OPA bütçe kapısı
+                              └─ security   : Checkov (Terraform katı mod), Trivy (Docker CVE)
 
-   4 kontrolün hepsi yeşil olmadan main dalına birleştirme yapılamaz.
+   4 zorunlu kontrolün tamamı yeşil olmadan main dalına birleştirme yapılamaz.
 
-main dalına birleşince (Hafta 5):
-   imaj derle ─► ECR ─► terraform apply ─► sağlık kontrolü ─► başarısızsa geri al ─► bildirim
+main dalına birleşince (deploy.yml):
+   cost_snapshot (/admin) ─► ECR (sha-<7>) ─► terraform apply ─► /health & /version
+                                                                     └─ hata -> otomatik rollback
 
-Yapay zekâ katmanı (Hafta 6-8):
-   maliyet tahmini (P90) + anomali tespiti + karar katmanı + kural tabanlı geri dönüş
+Dağıtım sonrası & Şablonlaştırma:
+   nightly-teardown.yml (23:30 TR) · ml/anomaly.py · ml/validate.py · workflow_call + bootstrap.ps1
 ```
 
-## Haftalar
+## Rehberler ve Haftalık Notlar
 
-| Hafta | Konu | Durum | Not |
+- **Yeni Projeye Kurulum Rehberi:** [kurulum-rehberi.md](kurulum-rehberi.md) (`workflow_call`, `solo`/`startup`/`enterprise` ön ayarları, `scripts/bootstrap.ps1`)
+
+| Hafta | Konu | Durum | Belge |
 |---|---|---|---|
-| 1 | AWS hesap güvenliği, bütçe alarmı, Flask uygulaması, Docker | Tamam | [hafta-1.md](hafta-1.md) |
-| 2 | Terraform, uzak state, GitHub OIDC rolleri, dev ortamı (VPC, ECR, ECS Fargate) | Tamam | [hafta-2.md](hafta-2.md) |
-| 3 | Pull request iş akışı, Infracost maliyet yorumu, koruma kuralı | Tamam | [hafta-3.md](hafta-3.md) |
-| 4 | Politika kuralları (Conftest/OPA), Checkov, Trivy, demo PR'lar | Tamam | [hafta-4.md](hafta-4.md) |
-| 5 | Otomatik dağıtım, sağlık kontrolü, otomatik geri alma, bildirim | Planlandı | |
-| 6-8 | Yapay zekâ: maliyet tahmini, anomali tespiti, karar katmanı | Planlandı | |
-| 9-10 | Rapor, sunum, tampon süre | Planlandı | |
+| 1 | AWS hesap güvenliği, bütçe alarmı, Flask uygulaması, Docker | ✅ Tamam | [hafta-1.md](hafta-1.md) |
+| 2 | Terraform, uzak S3 state, GitHub OIDC rolleri, dev ortamı (VPC, ECR, ECS Fargate) | ✅ Tamam | [hafta-2.md](hafta-2.md) |
+| 3 | Pull request iş akışı, Infracost maliyet yorumu, sayısal ID'li OIDC, Ruleset | ✅ Tamam | [hafta-3.md](hafta-3.md) |
+| 4 | Politika kuralları (Conftest/OPA), Checkov, Trivy, 4 demo PR | ✅ Tamam | [hafta-4.md](hafta-4.md) |
+| 5 | Sertleştirilmiş uygulama, otomatik dağıtım, sağlık testi, rollback, teardown | ✅ Tamam | [hafta-5.md](hafta-5.md) |
+| 6–7 | Veri katmanı, Fargate maliyet benzetici, yük/metrik toplama, P90 model karşılaştırması | ✅ Tamam | [hafta-6-7.md](hafta-6-7.md) |
+| 8 | `finops-guard.yml` yapılandırılabilir bütçe, Kitap Durağı sitesi, ALB/RDS/storage bayrakları | ✅ Tamam | [hafta-8.md](hafta-8.md) |
+| 9 | P90 tahmininin PR yorumuna ve OPA bütçe kapısına (`gate: max`) bağlanması, tasarruf fikirleri | ✅ Tamam | [hafta-9.md](hafta-9.md) |
+| 10 | Gece otomatik kapatma (`nightly-teardown.yml`) ve yapılandırılabilir kaynak korumaları | ✅ Tamam | [hafta-10.md](hafta-10.md) |
+| 11 | Sıfır-izinli `/admin` maliyet panosu ve CI `cost_snapshot.json` üretimi | ✅ Tamam | [hafta-11.md](hafta-11.md) |
+| 12 | Günlük maliyet anomalisi tespiti (Medyan+MAD, burn-rate) ve gerçek fatura doğrulama | ✅ Tamam | [hafta-12.md](hafta-12.md) |
+| 13 | Salt-okunur AI Maliyet Danışmanı (prompt injection ve halüsinasyon filtreli) | ✅ Tamam | [hafta-13.md](hafta-13.md) |
+| 14 | Şablonlaştırma (`workflow_call`, `templates/`, `bootstrap.ps1`) ve sıfırdan depoda canlı doğrulama | ✅ Tamam | [hafta-14.md](hafta-14.md) |
 
 ## Kullanılan araçlar ve sürümler
 
 | Araç | Sürüm | Nerede |
 |---|---|---|
-| Terraform | 1.10.5 (CI), en az 1.10 | altyapı kodu |
-| AWS provider | `~> 6.0` | Terraform |
-| Python, Flask, Gunicorn | 3.12, 3.0.3, 22.0.0 | örnek uygulama |
-| Docker taban imajı | `python:3.12-slim` | uygulama imajı |
-| GitHub Actions | `checkout@v4`, `setup-python@v5`, `setup-terraform@v3`, `configure-aws-credentials@v4` | CI |
-| Infracost | `infracost/actions/setup@v3` | maliyet hesabı |
-| Conftest (OPA) | v0.56.0 | politika kuralları |
-| Checkov | `bridgecrewio/checkov-action@v12` | Terraform güvenlik taraması |
-| Trivy | `aquasecurity/trivy-action@v0.36.0` | imaj taraması |
+| Terraform | 1.10.5 (CI), en az 1.10 | Altyapı kodu (`terraform/`) |
+| AWS provider | `~> 6.0` | Terraform modülleri |
+| Python, Flask, Gunicorn | 3.12, 3.0.3, 22.0.0 | Örnek uygulama (`app/`) ve ML katmanı (`ml/`) |
+| Docker taban imajı | `python:3.12-slim` | Multi-stage, non-root (`appuser`) |
+| GitHub Actions | `checkout@v4`, `setup-python@v5`, `setup-terraform@v3`, `configure-aws-credentials@v4` | CI/CD ve `workflow_call` şablonu |
+| Infracost | `infracost/actions/setup@v3` | Statik maliyet tahmini ve PR diff yorumu |
+| Conftest (OPA) | v0.56.0 | Bütçe ve Terraform plan politikaları (`policy/`) |
+| Checkov | `bridgecrewio/checkov-action@v12` | Terraform güvenlik taraması (`.checkov.yaml`) |
+| Trivy | v0.70.0 (SHA256 doğrulamalı) + `trivy-action@v0.36.0` | Docker imaj zafiyet taraması |
 
 ## Temel kavramlar sözlüğü
 
 | Kavram | Açıklama |
 |---|---|
 | **FinOps** | Bulut harcamalarını mühendislik, finans ve iş tarafının birlikte yönettiği disiplin |
-| **IaC (Infrastructure as Code)** | Altyapıyı elle değil kodla tarif etmek (burada Terraform) |
-| **CI/CD** | Kod değişince testlerin ve dağıtımın otomatik çalışması |
-| **PR (Pull Request)** | Değişikliğin ana dala birleştirilmeden önce gözden geçirilmesini isteyen talep |
-| **OIDC** | GitHub'ın AWS'e kalıcı anahtar olmadan "ben bu depodan geliyorum" diye kanıt göstermesi |
-| **State (durum dosyası)** | Terraform'un "AWS'te ne oluşturdum" defteri |
-| **Policy as Code** | Kuralları belgede değil, çalıştırılabilir kodda yazmak |
-| **Shift-Left** | Kontrolü sürecin sonundan başına çekmek |
-
-## Bu notlar nasıl kullanılır?
-
-- Her hafta dosyasında önce **özet**, sonra ayrıntılar vardır. Rapora aktarırken "Özet", "Kararlar" ve "Karşılaşılan hatalar" bölümleri doğrudan kullanılabilir.
-- Ekran görüntüleri `docs/img/` klasörüne konur. Her hafta dosyasının sonunda hangi görüntülerin gerektiği listelenmiştir.
-- Rakamlar (bütçe tutarı, eşikler vb.) rehberdeki ve repodaki gerçek değerlerdir. Farklı yaptığın bir ayar varsa ilgili satırı kendi değerine göre düzelt.
-- Dosyalarda hesap numarası, IP adresi ve anahtar gibi hassas bilgi **yoktur**. Örnek yerlerde `<HESAP_NO>`, `<KULLANICI>` gibi yer tutucular kullanılmıştır. Bu bilgileri depoya yazmayın.
+| **Shift-Left FinOps** | Maliyet kontrolünü ay sonu faturasından kod inceleme (PR) anına çekmek |
+| **IaC (Infrastructure as Code)** | Altyapıyı elle değil kodla tanımlamak (Terraform) |
+| **Policy as Code** | Bütçe ve mimari kurallarını test edilebilir kod olarak yazmak (OPA/Rego) |
+| **Fail-Closed / Fail-Open** | Belirsizlikte güvenli tarafta durup engelleme (OPA bütçe) / yalnızca bilgi verip engellememe (AI Danışman) |
+| **OIDC** | GitHub'ın AWS'e kalıcı anahtar olmadan geçici JWT kimliğiyle bağlanması |
+| **P90 Üst Sınırı** | Gerçekçi kullanımda aylık faturanın %90 olasılıkla aşmayacağı tutar |
+| **MAD (Median Absolute Deviation)** | Uç değerlere dayanıklı yayılım ölçüsü (çok günlük maliyet sızıntılarını yakalamak için) |
