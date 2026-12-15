@@ -2,30 +2,29 @@
 # Politika KODUNU değiştirmeden yalnızca buradaki değerleri değiştirin.
 
 # Hazır ayar paketi: solo | startup | enterprise
-profile: solo
+profile: startup
 
 # Bu boru hattının denetlediği ortam (aşağıdaki "environments" ile eşleşir)
 environment: dev
 
 budget:
-  monthly_usd: 30        # aylık tavan (profildeki değeri ezer)
+  monthly_usd: 150       # aylık tavan (startup profili)
   mode: block            # block = merge'i engelle, warn = yalnızca uyar
   warn_at_percent: 80    # tavanın %80'inde uyarı ver
   gate: max              # kapıda hangi tutar: total (Infracost) | p90 (model) | max (büyüğü)
 
 # Ortama özel değerler (budget'ı ezer)
 environments:
-  dev:  { monthly_usd: 30 }
-  prod: { monthly_usd: 400, mode: warn }
+  dev:     { monthly_usd: 150, mode: block }
+  staging: { monthly_usd: 250, mode: block }
+  prod:    { monthly_usd: 600, mode: warn }
 
 rules:
-  max_increase_percent: 0   # tek PR'ın izin verilen artışı (%). 0 = kapalı
+  max_increase_percent: 30   # tek PR'ın izin verilen artışı (%). 0 = kapalı
 
 forecast:
   other_headroom_percent: 10   # ALB/RDS gibi 7/24 çalışan kalemlere eklenen pay
 
-
 # Kaynak tipi korumaları (varsayılan yasak listesi: policy/terraform/forbidden.rego)
 guardrails:
-  allowed_resource_types: []      # yasaktan çıkarılacak tipler. Örnek: [aws_lb]
-  forbidden_resource_types: []    # ek olarak yasaklanacak tipler
+  allowed_resource_types: [aws_lb]      # startup ortamında ALB'ye kontrollü izin
