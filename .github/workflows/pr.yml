@@ -205,8 +205,11 @@ jobs:
         continue-on-error: true
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: python ml/advisor.py --forecast-json /tmp/infracost-gate.json --config finops-guard.yml --out-md /tmp/advisor.md
+        working-directory: pr
 
+        run: python ml/advisor.py --forecast-json /tmp/infracost-gate.json --config finops-guard.yml --out-md /tmp/advisor.md
+      - name: Check advisor output
+        run: test -s /tmp/advisor.md || echo "advisor.md üretilmedi"
       - name: Post AI advisor comment
         if: always()
         continue-on-error: true
