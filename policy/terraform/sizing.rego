@@ -2,11 +2,11 @@ package terraform.sizing
 
 import rego.v1
 
-max_fargate_cpu := 512
+max_fargate_cpu := 1024
 
-max_fargate_memory := 1024
+max_fargate_memory := 2048
 
-max_desired_count := 2
+max_desired_count := 10
 
 warn contains msg if {
 	some rc in input.resource_changes
