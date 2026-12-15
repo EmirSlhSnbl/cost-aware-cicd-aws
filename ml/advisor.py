@@ -144,12 +144,15 @@ def advise(doc: dict, limit, api_key: str | None, caller=None) -> tuple[str, str
     facts = build_facts(doc, limit)
     try:
         raw = (caller or call_model)(facts, api_key)
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", "replace")[:300]
+        return "", f"model call failed (HTTP {exc.code}: {detail}); advisor skipped"
     except (urllib.error.URLError, TimeoutError, OSError, ValueError, KeyError) as exc:
         return "", f"model call failed ({type(exc).__name__}); advisor skipped"
     clean = validate_output(raw, facts)
     if clean is None:
+        print(f"rejected model output: {raw[:400]!r}")
         return "", "model output failed validation; advisor skipped"
-    return render_markdown(clean), "ok"
 
 
 def main(argv=None) -> int:
