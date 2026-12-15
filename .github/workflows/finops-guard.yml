@@ -1,0 +1,362 @@
+name: FinOps Guard (Reusable)
+
+# Başka bir GitHub deposundan şu şekilde çağrılır:
+#   uses: EmirSlhSnbl/cost-aware-cicd-aws/.github/workflows/finops-guard.yml@main
+#
+# Önemli: Çağıran depo kendi kodunu barındırır; FinOps Guard politika (policy/)
+# ve tahmin (ml/) dosyaları bu iş akışı tarafından otomatik olarak .finops-guard/
+# altına indirilir.
+
+on:
+  workflow_call:
+    inputs:
+      terraform_dir:
+        description: "Terraform kök klasörü (ör. terraform/envs/dev veya infra)"
+        type: string
+        default: "terraform/envs/dev"
+      config_path:
+        description: "finops-guard.yml yapılandırma dosyasının yolu"
+        type: string
+        default: "finops-guard.yml"
+      aws_region:
+        description: "AWS bölgesi"
+        type: string
+        default: "eu-central-1"
+      terraform_version:
+        description: "Terraform sürümü"
+        type: string
+        default: "1.10.5"
+      aws_plan_role_arn:
+        description: "OIDC salt-okunur Terraform plan rolü ARN'si (boşsa terraform plan adımı atlanır)"
+        type: string
+        default: ""
+      run_terraform_plan:
+        description: "Terraform fmt/validate/plan ve OPA plan kurallarını çalıştır"
+        type: boolean
+        default: true
+      run_security:
+        description: "Checkov ile Terraform güvenlik taramasını çalıştır"
+        type: boolean
+        default: true
+      checkov_dir:
+        description: "Checkov'un tarayacağı Terraform dizini"
+        type: string
+        default: "terraform"
+      checkov_config:
+        description: "Varsa Checkov istisna/yapılandırma dosyası"
+        type: string
+        default: ".checkov.yaml"
+      enable_advisor:
+        description: "Salt-okunur AI Maliyet Danışmanını etkinleştir (ANTHROPIC_API_KEY gerekir)"
+        type: boolean
+        default: false
+      guard_repo:
+        description: "FinOps Guard politika ve ML betiklerinin alınacağı depo"
+        type: string
+        default: "EmirSlhSnbl/cost-aware-cicd-aws"
+      guard_ref:
+        description: "FinOps Guard sürümü/dalı (ör. v1.0 veya main)"
+        type: string
+        default: "main"
+    secrets:
+      INFRACOST_API_KEY:
+        description: "Infracost API anahtarı"
+        required: true
+      ANTHROPIC_API_KEY:
+        description: "AI Maliyet Danışmanı için isteğe bağlı Anthropic API anahtarı"
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  terraform-guard:
+    name: finops-terraform
+    if: inputs.run_terraform_plan && inputs.aws_plan_role_arn != ''
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      TF_IN_AUTOMATION: "true"
+      TF_DIR: ${{ inputs.terraform_dir }}
+      CFG_PATH: ${{ inputs.config_path }}
+    steps:
+      - name: Checkout caller PR branch
+        uses: actions/checkout@v4
+        with:
+          path: caller
+
+      - name: Checkout caller base branch
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+
+      - name: Checkout FinOps Guard policies
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.guard_repo }}
+          ref: ${{ inputs.guard_ref }}
+          path: .finops-guard
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ inputs.terraform_version }}
+          terraform_wrapper: false
+
+      - name: Format check
+        working-directory: caller/${{ inputs.terraform_dir }}
+        run: terraform fmt -check -recursive -diff
+
+      - name: Configure AWS credentials (OIDC plan role)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ inputs.aws_plan_role_arn }}
+          aws-region: ${{ inputs.aws_region }}
+
+      - name: Terraform init
+        working-directory: caller/${{ inputs.terraform_dir }}
+        run: terraform init -input=false
+
+      - name: Terraform validate
+        working-directory: caller/${{ inputs.terraform_dir }}
+        run: terraform validate
+
+      - name: Terraform plan
+        working-directory: caller/${{ inputs.terraform_dir }}
+        run: terraform plan -input=false -no-color -out=tfplan
+
+      - name: Install Conftest
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/conftest.tgz" https://github.com/open-policy-agent/conftest/releases/download/v0.56.0/conftest_0.56.0_Linux_x86_64.tar.gz
+          tar -xzf "$RUNNER_TEMP/conftest.tgz" -C "$RUNNER_TEMP" conftest
+          sudo mv "$RUNNER_TEMP/conftest" /usr/local/bin/conftest
+
+      - name: Policy unit tests
+        run: conftest verify --policy .finops-guard/policy
+
+      - name: Plan to JSON
+        working-directory: caller/${{ inputs.terraform_dir }}
+        run: terraform show -json tfplan > "$RUNNER_TEMP/plan.json"
+
+      - name: Policy check (plan)
+        run: |
+          DATA_ARG=()
+          if [ -f "base/${CFG_PATH}" ]; then
+            DATA_ARG=(--data "base/${CFG_PATH}")
+          elif [ -f "caller/${CFG_PATH}" ]; then
+            DATA_ARG=(--data "caller/${CFG_PATH}")
+          fi
+          conftest test "$RUNNER_TEMP/plan.json" \
+            --policy .finops-guard/policy/terraform \
+            "${DATA_ARG[@]}" \
+            --all-namespaces --no-color
+
+  cost-guard:
+    name: finops-cost
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      TF_DIR: ${{ inputs.terraform_dir }}
+      CFG_PATH: ${{ inputs.config_path }}
+    steps:
+      - name: Checkout caller PR branch
+        uses: actions/checkout@v4
+        with:
+          path: pr
+
+      - name: Checkout caller base branch
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+
+      - name: Checkout FinOps Guard engine
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.guard_repo }}
+          ref: ${{ inputs.guard_ref }}
+          path: .finops-guard
+
+      - name: Setup Infracost
+        uses: infracost/actions/setup@v3
+        with:
+          api-key: ${{ secrets.INFRACOST_API_KEY }}
+
+      - name: Cost of base branch
+        if: github.event_name == 'pull_request'
+        run: |
+          if [ -d "base/${TF_DIR}" ] && find "base/${TF_DIR}" -maxdepth 2 -name '*.tf' -print -quit | grep -q .; then
+            infracost breakdown \
+              --path="base/${TF_DIR}" \
+              --format=json \
+              --out-file=/tmp/infracost-base.json
+          else
+            echo "Base dalda Terraform dosyası yok; yalnızca PR breakdown alınacak."
+          fi
+
+      - name: Cost estimate / diff of PR
+        run: |
+          if [ -f /tmp/infracost-base.json ]; then
+            infracost diff \
+              --path="pr/${TF_DIR}" \
+              --format=json \
+              --compare-to=/tmp/infracost-base.json \
+              --out-file=/tmp/infracost.json
+          else
+            infracost breakdown \
+              --path="pr/${TF_DIR}" \
+              --format=json \
+              --out-file=/tmp/infracost.json
+          fi
+
+      - name: Post Infracost PR comment
+        if: github.event_name == 'pull_request'
+        run: |
+          infracost comment github \
+            --path=/tmp/infracost.json \
+            --repo="$GITHUB_REPOSITORY" \
+            --pull-request=${{ github.event.pull_request.number }} \
+            --github-token=${{ github.token }} \
+            --behavior=update
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: .finops-guard/ml/requirements.txt
+
+      - name: Install forecast dependencies
+        run: pip install -q -r .finops-guard/ml/requirements.txt
+
+      - name: Resolve config file (prefer base branch to prevent tampering)
+        id: cfg
+        run: |
+          if [ -f "base/${CFG_PATH}" ]; then
+            echo "path=$GITHUB_WORKSPACE/base/${CFG_PATH}" >> "$GITHUB_OUTPUT"
+            echo "source=base" >> "$GITHUB_OUTPUT"
+          elif [ -f "pr/${CFG_PATH}" ]; then
+            echo "path=$GITHUB_WORKSPACE/pr/${CFG_PATH}" >> "$GITHUB_OUTPUT"
+            echo "source=pr" >> "$GITHUB_OUTPUT"
+          else
+            echo "path=" >> "$GITHUB_OUTPUT"
+            echo "source=default" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: P90 forecast
+        working-directory: .finops-guard/ml
+        run: |
+          CFG_ARG=()
+          if [ -n "${{ steps.cfg.outputs.path }}" ]; then
+            CFG_ARG=(--config "${{ steps.cfg.outputs.path }}")
+          fi
+          python forecast_pr.py \
+            --infracost /tmp/infracost.json \
+            "${CFG_ARG[@]}" \
+            --out-json /tmp/infracost-gate.json \
+            --out-md /tmp/forecast.md
+
+      - name: AI cost advisor (advisory, never blocks)
+        if: inputs.enable_advisor
+        continue-on-error: true
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        working-directory: .finops-guard/ml
+        run: |
+          CFG_ARG=()
+          if [ -n "${{ steps.cfg.outputs.path }}" ]; then
+            CFG_ARG=(--config "${{ steps.cfg.outputs.path }}")
+          fi
+          python advisor.py \
+            --forecast-json /tmp/infracost-gate.json \
+            "${CFG_ARG[@]}" \
+            --out-md /tmp/advisor.md
+
+      - name: Post FinOps Guard comment
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          ID=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
+            --jq '[.[] | select(.body | contains("<!-- finops-guard -->"))][0].id // empty')
+          if [ -n "$ID" ]; then
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${ID}" -F body=@/tmp/forecast.md
+          else
+            gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file /tmp/forecast.md
+          fi
+
+      - name: Post AI advisor comment
+        if: inputs.enable_advisor && github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const marker = '<!-- finops-guard-advisor -->';
+            const path = '/tmp/advisor.md';
+            const body = fs.existsSync(path) ? fs.readFileSync(path, 'utf8').trim() : '';
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
+            const old = comments.find(c => c.body && c.body.includes(marker));
+            if (!body) {
+              if (old) await github.rest.issues.deleteComment({ owner, repo, comment_id: old.id });
+              return;
+            }
+            const text = marker + '\n' + body;
+            if (old) await github.rest.issues.updateComment({ owner, repo, comment_id: old.id, body: text });
+            else await github.rest.issues.createComment({ owner, repo, issue_number, body: text });
+
+      - name: Install Conftest
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/conftest.tgz" https://github.com/open-policy-agent/conftest/releases/download/v0.56.0/conftest_0.56.0_Linux_x86_64.tar.gz
+          tar -xzf "$RUNNER_TEMP/conftest.tgz" -C "$RUNNER_TEMP" conftest
+          sudo mv "$RUNNER_TEMP/conftest" /usr/local/bin/conftest
+
+      - name: Budget policy check
+        run: |
+          DATA_ARG=()
+          if [ -n "${{ steps.cfg.outputs.path }}" ]; then
+            DATA_ARG=(--data "${{ steps.cfg.outputs.path }}")
+          fi
+          conftest test /tmp/infracost-gate.json \
+            --policy .finops-guard/policy/cost \
+            "${DATA_ARG[@]}" \
+            --all-namespaces --no-color
+
+  security-guard:
+    name: finops-security
+    if: inputs.run_security
+    runs-on: ubuntu-latest
+    env:
+      CHECKOV_DIR: ${{ inputs.checkov_dir }}
+      CHECKOV_CFG: ${{ inputs.checkov_config }}
+    steps:
+      - name: Checkout caller PR branch
+        uses: actions/checkout@v4
+
+      - name: Checkov (Terraform)
+        id: checkov_with_cfg
+        if: hashFiles(inputs.checkov_config) != ''
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: ${{ inputs.checkov_dir }}
+          framework: terraform
+          config_file: ${{ inputs.checkov_config }}
+          soft_fail: false
+          output_format: cli
+
+      - name: Checkov (Terraform, default rules)
+        if: hashFiles(inputs.checkov_config) == ''
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: ${{ inputs.checkov_dir }}
+          framework: terraform
+          soft_fail: false
+          output_format: cli

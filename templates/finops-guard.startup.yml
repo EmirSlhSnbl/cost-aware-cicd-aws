@@ -1,0 +1,28 @@
+# FinOps Guard — STARTUP profili
+# Kime uygun: 2-15 kişilik erken aşama girişim ve ürün ekipleri.
+# Davranış: Dev ortamında 150 $ tavan + tek PR'da %30 üzeri artış engeli;
+#           ALB gibi temel üretim kaynaklarına kontrollü izin örneği içerir.
+
+profile: startup
+environment: dev
+
+budget:
+  monthly_usd: 150       # aylık tavan (USD)
+  mode: block            # block = merge'i engelle, warn = yalnızca uyar
+  warn_at_percent: 80
+  gate: max              # total | p90 | max
+
+environments:
+  dev:     { monthly_usd: 150, mode: block }
+  staging: { monthly_usd: 250, mode: block }
+  prod:    { monthly_usd: 600, mode: warn }
+
+rules:
+  max_increase_percent: 30   # tek PR maliyeti %30'dan fazla artıramaz
+
+forecast:
+  other_headroom_percent: 10
+
+guardrails:
+  # İhtiyaç duyulan kaynakları yasaktan çıkarabilirsiniz (ör. [aws_lb, aws_db_instance])
+  allowed_resource_types: [aws_lb]

@@ -1,0 +1,29 @@
+# FinOps Guard — ENTERPRISE profili
+# Kime uygun: Mevcut büyük altyapıya FinOps kültürünü kademeli (önce uyarı) sokan ekipler.
+# Davranış: İlk aşamada merge'i kilitlemeden (warn) görünürlük sağlar;
+#           ekip alıştığında ortam bazında "mode: block"a geçilebilir.
+
+profile: enterprise
+environment: dev
+
+budget:
+  monthly_usd: 1000      # aylık tavan (USD)
+  mode: warn             # kademeli geçiş: önce uyar, sonra block
+  warn_at_percent: 75
+  gate: max              # total | p90 | max
+
+environments:
+  dev:     { monthly_usd: 300, mode: warn }
+  staging: { monthly_usd: 500, mode: warn }
+  prod:    { monthly_usd: 1500, mode: warn }
+
+rules:
+  max_increase_percent: 20   # tek PR'da %20 üzeri artışta uyarı
+
+forecast:
+  other_headroom_percent: 15
+
+guardrails:
+  allowed_resource_types: [aws_lb, aws_alb, aws_db_instance]
+  # İsterseniz ek yasak kaynak ekleyebilirsiniz:
+  # forbidden_resource_types: [aws_redshift_cluster]
