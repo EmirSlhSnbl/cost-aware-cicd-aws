@@ -153,6 +153,7 @@ def advise(doc: dict, limit, api_key: str | None, caller=None) -> tuple[str, str
     if clean is None:
         print(f"rejected model output: {raw[:400]!r}")
         return "", "model output failed validation; advisor skipped"
+    return render_markdown(clean), "ok"
 
 
 def main(argv=None) -> int:
