@@ -194,12 +194,14 @@ jobs:
 
      
       - name: Debug dosya yapısı
+        working-directory: pr
+        continue-on-error: true
         run: |
-           pwd
-           ls -la
-           ls -la ml || true
-           git ls-files | grep -i advisor || echo "advisor git'te yok"
-           git log -1 --oneline
+          pwd
+          ls -la
+          ls -la ml || true
+          git ls-files | grep -i advisor || echo "advisor git'te yok"
+          git log -1 --oneline
       
       - name: AI cost advisor (advisory, never blocks)
         continue-on-error: true
@@ -209,6 +211,7 @@ jobs:
 
         run: python ml/advisor.py --forecast-json /tmp/infracost-gate.json --config finops-guard.yml --out-md /tmp/advisor.md
       - name: Check advisor output
+        working-directory: pr
         run: test -s /tmp/advisor.md || echo "advisor.md üretilmedi"
       - name: Post AI advisor comment
         if: always()
