@@ -3,6 +3,8 @@
 Bu klasör, FinOps Guard için **sıfır maliyetli (\$0)**, tünelsiz/ngrok'suz, yerel Docker üzerinde çalışan **n8n Community Edition** yapılandırmasını ve tek birleşik Telegram bildirim/komut iş akışını ([telegram-finops-bot.json](telegram-finops-bot.json)) içerir.
 
 > **Kapsam Notu (Rapor / Jüri İçin):** Bu bot tamamen **salt-okunur** olarak çalışır (AWS anahtarı veya GitHub yazma yetkisi gerektirmez). İşlem geçmişi ve maliyet özetleri GitHub Actions koşuları, PR `<!-- finops-guard -->` Infracost/P90 yorumları ve `/admin` `cost_snapshot.json` üzerinden ücretsiz okunur.
+>
+> **7/24 Bulut Bildirimleriyle Birlikte Kullanım:** GitHub Actions iş akışları (`pr.yml`, `deploy.yml`, `teardown.yml`, `nightly-teardown.yml`, `daily-anomaly.yml`) `TELEGRAM_BOT_TOKEN` ve `TELEGRAM_CHAT_ID` GitHub Secrets tanımlıysa **bilgisayarınız kapalıyken bile 7/24** otomatik bildirim gönderir. Yerel `n8n` botu ise bilgisayarınız açıkken `/durum`, `/24s`, `/hafta`, `/ay`, `/ozet` gibi **etkileşimli komutlar** ve haftalık/aylık özetler için tamamlayıcı olarak çalışır.
 
 ---
 

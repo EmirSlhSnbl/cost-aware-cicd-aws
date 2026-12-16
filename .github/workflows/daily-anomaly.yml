@@ -1,0 +1,148 @@
+name: Daily cost anomaly & AWS status
+
+# Her sabah 09:00 (İstanbul = 06:00 UTC) AWS'deki aktif kaynakları ve son 30 günün
+# Cost Explorer günlük maliyet serisini denetler (ml/anomaly.py: Medyan + MAD + burn-rate),
+# ardından Telegram'a (ve anomali varsa e-postaya) otomatik özet gönderir.
+# Not: Cost Explorer API çağrı başına 0,01 $ (~0,30 $/ay) tutar; elle çalıştırırken
+# skip_cost_explorer=true seçilerek 0 $ yalnızca canlı AWS + Telegram testi yapılabilir.
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+    inputs:
+      skip_cost_explorer:
+        description: "Cost Explorer API çağrısını atla (0 $, yalnızca canlı AWS + Telegram)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-anomaly
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: eu-central-1
+
+jobs:
+  daily-anomaly:
+    name: daily-anomaly
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    timeout-minutes: 15
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      MAIL_USERNAME: ${{ secrets.MAIL_USERNAME }}
+      MAIL_APP_PASSWORD: ${{ secrets.MAIL_APP_PASSWORD }}
+      SKIP_CE: ${{ inputs.skip_cost_explorer == true && 'true' || 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ml/requirements.txt
+
+      - name: Install ML dependencies
+        run: pip install -q -r ml/requirements.txt
+
+      - name: Configure AWS credentials (OIDC, main role)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_APPLY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Collect live AWS status & Cost Explorer history
+        id: collect
+        run: |
+          EXTRA=""
+          if [ "$SKIP_CE" = "true" ]; then
+            EXTRA="--skip-ce"
+          fi
+          python ml/collect_cost.py \
+            --config finops-guard.yml \
+            --region "$AWS_REGION" \
+            --days 30 \
+            --out-csv /tmp/ce_daily.csv \
+            --out-aws-json /tmp/aws_status.json \
+            --out-meta-json /tmp/cost_meta.json \
+            $EXTRA
+          LIMIT=$(jq -r '.limit // 150' /tmp/cost_meta.json)
+          CE_STATUS=$(jq -r '.ce_status // "skipped"' /tmp/cost_meta.json)
+          echo "limit=${LIMIT}" >> "$GITHUB_OUTPUT"
+          echo "ce_status=${CE_STATUS}" >> "$GITHUB_OUTPUT"
+
+      - name: Run anomaly & burn-rate detection
+        id: anomaly
+        run: |
+          ANOMALY_RC=0
+          BURN_OVER=false
+          if [ "${{ steps.collect.outputs.ce_status }}" = "ok" ] && [ -s /tmp/ce_daily.csv ]; then
+            set +e
+            python ml/anomaly.py \
+              --csv /tmp/ce_daily.csv \
+              --limit "${{ steps.collect.outputs.limit }}" \
+              --recent-days 3 \
+              --out-md /tmp/anomaly.md \
+              --out-json /tmp/anomaly.json
+            ANOMALY_RC=$?
+            set -e
+            if [ -f /tmp/anomaly.json ]; then
+              BURN_OVER=$(jq -r '.burn.over // false' /tmp/anomaly.json)
+            fi
+          fi
+          echo "rc=${ANOMALY_RC}" >> "$GITHUB_OUTPUT"
+          echo "burn_over=${BURN_OVER}" >> "$GITHUB_OUTPUT"
+
+      - name: Write GitHub Step Summary
+        if: always()
+        run: |
+          {
+            echo "## Günlük FinOps Guard & AWS Durum Özeti"
+            echo ""
+            if [ -f /tmp/aws_status.json ]; then
+              echo "### Canlı AWS Kaynakları (${AWS_REGION})"
+              echo '```json'
+              cat /tmp/aws_status.json
+              echo '```'
+            fi
+            if [ -f /tmp/anomaly.md ]; then
+              echo ""
+              cat /tmp/anomaly.md
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Notify Telegram (daily status & alerts)
+        if: always()
+        run: |
+          python ml/notify_telegram.py \
+            --mode daily \
+            --repo "$GITHUB_REPOSITORY" \
+            --aws-json /tmp/aws_status.json \
+            --anomaly-json /tmp/anomaly.json \
+            --meta-json /tmp/cost_meta.json \
+            --run-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+
+      - name: Notify Email (only on anomaly or burn-rate overrun)
+        if: always() && env.MAIL_USERNAME != '' && (steps.anomaly.outputs.rc == '1' || steps.anomaly.outputs.burn_over == 'true')
+        run: |
+          SUBJECT="[FinOps Guard] MALIYET ANOMALISI / BUTCE UYARISI"
+          BODY=$(cat /tmp/anomaly.md 2>/dev/null || echo "Anomali veya bütçe aşımı tespit edildi.")
+          printf 'From: FinOps Guard <%s>\nTo: %s\nSubject: %s\nContent-Type: text/plain; charset=utf-8\n\n%s\n\nRun: %s/%s/actions/runs/%s\n' \
+            "$MAIL_USERNAME" "$MAIL_USERNAME" "$SUBJECT" "$BODY" \
+            "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" \
+            | curl -fsS --ssl-reqd --url "smtps://smtp.gmail.com:465" \
+                --user "$MAIL_USERNAME:$MAIL_APP_PASSWORD" \
+                --mail-from "$MAIL_USERNAME" --mail-rcpt "$MAIL_USERNAME" -T -
+
+      - name: Flag workflow if anomaly or burn-rate exceeded
+        if: steps.anomaly.outputs.rc == '1' || steps.anomaly.outputs.burn_over == 'true'
+        run: |
+          echo "::warning::FinOps Guard son 3 günde maliyet anomalisi veya bütçe aşım öngörüsü tespit etti."
+          exit 1
