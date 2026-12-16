@@ -29,28 +29,58 @@ jobs:
         run: pip install -r requirements-dev.txt
 
       - name: Lint (ruff)
+        id: lint
         working-directory: app
-        run: ruff check .
+        run: |
+          mkdir -p /tmp/diag
+          set -o pipefail
+          ruff check . 2>&1 | tee /tmp/diag/app.txt
 
       - name: Test (coverage gate)
+        id: coverage
         working-directory: app
-        run: pytest --cov=main --cov=shop --cov=admin --cov-fail-under=90 -q
+        run: |
+          mkdir -p /tmp/diag
+          set -o pipefail
+          pytest --cov=main --cov=shop --cov=admin --cov-fail-under=90 -q 2>&1 | tee /tmp/diag/app.txt
       - name: Build Docker image
         run: docker build -t finops-app:ci ./app
       - name: Container smoke test
+        id: smoke
         run: |
+          mkdir -p /tmp/diag
           docker run -d --name smoke -p 8080:8080 finops-app:ci
           for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8080/health && break; sleep 1; done
           curl -fsS http://127.0.0.1:8080/version
           curl -fsS "http://127.0.0.1:8080/work?ms=50"
 
       - name: ML data layer (lint and tests)
+        id: ml_tests
         working-directory: ml
         run: |
+          mkdir -p /tmp/diag
+          set -o pipefail
           pip install -r requirements.txt
-          ruff check .
-          ruff format --check .
-          pytest -q
+          (ruff check . && ruff format --check . && pytest -q) 2>&1 | tee /tmp/diag/app.txt
+
+      - name: Capture app failure diagnostic
+        if: failure()
+        run: |
+          mkdir -p /tmp/diag
+          if [ ! -s /tmp/diag/app.txt ]; then
+            echo "app gate failed (lint=${{ steps.lint.outcome }}, coverage=${{ steps.coverage.outcome }}, smoke=${{ steps.smoke.outcome }}, ml=${{ steps.ml_tests.outcome }})" > /tmp/diag/app.txt
+          else
+            tail -n 12 /tmp/diag/app.txt > /tmp/diag/app_tail.txt && mv /tmp/diag/app_tail.txt /tmp/diag/app.txt
+          fi
+
+      - name: Upload app diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diag-app
+          path: /tmp/diag/app.txt
+          retention-days: 1
+          if-no-files-found: ignore
 
       - name: Container logs
         if: always()
@@ -114,7 +144,32 @@ jobs:
         run: terraform show -json tfplan > "$RUNNER_TEMP/plan.json"
 
       - name: Policy check (plan)
-        run: conftest test "$RUNNER_TEMP/plan.json" --policy "$GITHUB_WORKSPACE/policy/terraform" --data "$GITHUB_WORKSPACE/finops-guard.yml" --all-namespaces --no-color
+        id: tf_policy
+        run: |
+          mkdir -p /tmp/diag
+          set -o pipefail
+          conftest test "$RUNNER_TEMP/plan.json" --policy "$GITHUB_WORKSPACE/policy/terraform" --data "$GITHUB_WORKSPACE/finops-guard.yml" --all-namespaces --no-color 2>&1 | tee /tmp/diag/terraform.txt
+
+      - name: Upload terraform diagnostics
+        if: failure()
+        run: |
+          mkdir -p /tmp/diag
+          if [ ! -s /tmp/diag/terraform.txt ]; then
+            echo "terraform gate failed before/at policy check (tf_policy=${{ steps.tf_policy.outcome }})" > /tmp/diag/terraform.txt
+          else
+            grep -E 'FAIL|WARN' /tmp/diag/terraform.txt | head -n 8 > /tmp/diag/tf_short.txt || tail -n 8 /tmp/diag/terraform.txt > /tmp/diag/tf_short.txt
+            mv /tmp/diag/tf_short.txt /tmp/diag/terraform.txt
+          fi
+
+      - name: Upload terraform diagnostic artifact
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diag-terraform
+          path: /tmp/diag/terraform.txt
+          retention-days: 1
+          if-no-files-found: ignore
+
       - name: Show plan in job summary
         if: always()
         run: |
@@ -197,38 +252,12 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: pr-cost-summary
-          path: /tmp/pr-cost-summary.json
+          path: |
+            /tmp/pr-cost-summary.json
+            /tmp/infracost-gate.json
           retention-days: 1
           if-no-files-found: ignore
 
-     
-      - name: AI cost advisor (advisory, never blocks)
-        continue-on-error: true
-        env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        working-directory: pr
-        run: python ml/advisor.py --forecast-json /tmp/infracost-gate.json --config finops-guard.yml --out-md /tmp/advisor.md
-      - name: Post AI advisor comment
-        if: always()
-        continue-on-error: true
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const fs = require('fs');
-            const marker = '<!-- finops-guard-advisor -->';
-            const path = '/tmp/advisor.md';
-            const body = fs.existsSync(path) ? fs.readFileSync(path, 'utf8').trim() : '';
-            const { owner, repo } = context.repo;
-            const issue_number = context.issue.number;
-            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
-            const old = comments.find(c => c.body && c.body.includes(marker));
-            if (!body) {
-              if (old) await github.rest.issues.deleteComment({ owner, repo, comment_id: old.id });
-              return;
-            }
-            const text = marker + '\n' + body;
-            if (old) await github.rest.issues.updateComment({ owner, repo, comment_id: old.id, body: text });
-            else await github.rest.issues.createComment({ owner, repo, issue_number, body: text });
       - name: Post FinOps Guard comment
         env:
           GH_TOKEN: ${{ github.token }}
@@ -249,7 +278,20 @@ jobs:
           sudo mv "$RUNNER_TEMP/conftest" /usr/local/bin/conftest
 
       - name: Budget policy check
-        run: conftest test /tmp/infracost-gate.json --policy pr/policy/cost --data pr/finops-guard.yml --all-namespaces --no-color
+        run: |
+          mkdir -p /tmp/diag
+          set -o pipefail
+          conftest test /tmp/infracost-gate.json --policy pr/policy/cost --data pr/finops-guard.yml --all-namespaces --no-color 2>&1 | tee /tmp/diag/infracost.txt
+
+      - name: Upload infracost diagnostic artifact
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diag-infracost
+          path: /tmp/diag/infracost.txt
+          retention-days: 1
+          if-no-files-found: ignore
+
   security:
     name: security
     runs-on: ubuntu-latest
@@ -257,6 +299,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Checkov (Terraform)
+        id: checkov
         uses: bridgecrewio/checkov-action@v12
         with:
           directory: terraform
@@ -283,6 +326,7 @@ jobs:
           "$HOME/.local/bin/trivy" --version
 
       - name: Trivy image scan
+        id: trivy
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           skip-setup-trivy: true
@@ -291,22 +335,108 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
 
+      - name: Capture security failure diagnostic
+        if: failure()
+        run: |
+          mkdir -p /tmp/diag
+          echo "security gate failed: checkov=${{ steps.checkov.outcome }}, trivy=${{ steps.trivy.outcome }}. Checkov scans Terraform security rules; Trivy scans CRITICAL/HIGH Docker CVEs." > /tmp/diag/security.txt
+
+      - name: Upload security diagnostic artifact
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diag-security
+          path: /tmp/diag/security.txt
+          retention-days: 1
+          if-no-files-found: ignore
+
   notify-telegram:
     name: notify-telegram
     runs-on: ubuntu-latest
     needs: [app, terraform, infracost, security]
     if: always()
+    permissions:
+      contents: read
+      pull-requests: write
     env:
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ml/requirements.txt
+
+      - name: Install advisor dependencies
+        run: pip install -q -r ml/requirements.txt
 
       - uses: actions/download-artifact@v4
         continue-on-error: true
         with:
           name: pr-cost-summary
           path: /tmp/pr-summary
+
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: diag-*
+          merge-multiple: true
+          path: /tmp/diag
+
+      - name: AI FinOps & PR advisor (advisory, never blocks)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          JOB_APP: ${{ needs.app.result }}
+          JOB_TF: ${{ needs.terraform.result }}
+          JOB_COST: ${{ needs.infracost.result }}
+          JOB_SEC: ${{ needs.security.result }}
+        run: |
+          CHANGED=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files" --jq '.[].filename' 2>/dev/null | head -n 15 | paste -sd ',' - || true)
+          FORECAST_FILE="/tmp/pr-summary/infracost-gate.json"
+          if [ ! -f "$FORECAST_FILE" ]; then
+            echo '{"totalMonthlyCost":"0","finopsForecast":{"environment":"dev","static_total":0,"p90":0},"projects":[]}' > /tmp/fallback-gate.json
+            FORECAST_FILE="/tmp/fallback-gate.json"
+          fi
+          python ml/advisor.py \
+            --forecast-json "$FORECAST_FILE" \
+            --config finops-guard.yml \
+            --pr-title "$PR_TITLE" \
+            --changed-files "$CHANGED" \
+            --job-app "$JOB_APP" \
+            --job-terraform "$JOB_TF" \
+            --job-infracost "$JOB_COST" \
+            --job-security "$JOB_SEC" \
+            --diagnostics-dir /tmp/diag \
+            --out-md /tmp/advisor.md
+
+      - name: Post AI FinOps & PR advisor comment
+        if: always()
+        continue-on-error: true
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const marker = '<!-- finops-guard-advisor -->';
+            const path = '/tmp/advisor.md';
+            const body = fs.existsSync(path) ? fs.readFileSync(path, 'utf8').trim() : '';
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
+            const old = comments.find(c => c.body && c.body.includes(marker));
+            if (!body) {
+              if (old) await github.rest.issues.deleteComment({ owner, repo, comment_id: old.id });
+              return;
+            }
+            const text = marker + '\n' + body;
+            if (old) await github.rest.issues.updateComment({ owner, repo, comment_id: old.id, body: text });
+            else await github.rest.issues.createComment({ owner, repo, issue_number, body: text });
 
       - name: Send proactive PR summary to Telegram
         env:
@@ -348,5 +478,6 @@ jobs:
             --p90-usd "$P90_USD" \
             --limit-usd "$LIMIT_USD" \
             --profile "$PROFILE" \
-            --environment "$ENV_NAME"
+            --environment "$ENV_NAME" \
+            --advisor-md /tmp/advisor.md
 
