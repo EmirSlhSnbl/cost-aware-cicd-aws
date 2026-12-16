@@ -190,6 +190,16 @@ jobs:
             --config ../finops-guard.yml \
             --out-json /tmp/infracost-gate.json \
             --out-md /tmp/forecast.md
+          python -c "import json, pathlib, forecast_pr as fp, make_snapshot as ms; cfg = fp._read_config(pathlib.Path('../finops-guard.yml')); b = ms.resolve_budget(cfg); g = json.loads(pathlib.Path('/tmp/infracost-gate.json').read_text(encoding='utf-8')); pathlib.Path('/tmp/pr-cost-summary.json').write_text(json.dumps({'total_usd': g.get('totalMonthlyCost', ''), 'p90_usd': g.get('p90MonthlyCost', ''), 'limit_usd': b['limit'], 'profile': cfg.get('profile', 'solo'), 'environment': b['environment']}), encoding='utf-8')"
+
+      - name: Upload cost summary for notification
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-cost-summary
+          path: /tmp/pr-cost-summary.json
+          retention-days: 1
+          if-no-files-found: ignore
 
      
       - name: AI cost advisor (advisory, never blocks)
@@ -280,4 +290,63 @@ jobs:
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "1"
+
+  notify-telegram:
+    name: notify-telegram
+    runs-on: ubuntu-latest
+    needs: [app, terraform, infracost, security]
+    if: always()
+    env:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: pr-cost-summary
+          path: /tmp/pr-summary
+
+      - name: Send proactive PR summary to Telegram
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_BRANCH: ${{ github.head_ref }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          JOB_APP: ${{ needs.app.result }}
+          JOB_TF: ${{ needs.terraform.result }}
+          JOB_COST: ${{ needs.infracost.result }}
+          JOB_SEC: ${{ needs.security.result }}
+        run: |
+          TOTAL_USD=""
+          P90_USD=""
+          LIMIT_USD=""
+          PROFILE=""
+          ENV_NAME=""
+          if [ -f /tmp/pr-summary/pr-cost-summary.json ]; then
+            TOTAL_USD=$(jq -r '.total_usd // ""' /tmp/pr-summary/pr-cost-summary.json)
+            P90_USD=$(jq -r '.p90_usd // ""' /tmp/pr-summary/pr-cost-summary.json)
+            LIMIT_USD=$(jq -r '.limit_usd // ""' /tmp/pr-summary/pr-cost-summary.json)
+            PROFILE=$(jq -r '.profile // ""' /tmp/pr-summary/pr-cost-summary.json)
+            ENV_NAME=$(jq -r '.environment // ""' /tmp/pr-summary/pr-cost-summary.json)
+          fi
+          python3 ml/notify_telegram.py \
+            --mode pr \
+            --repo "$GITHUB_REPOSITORY" \
+            --pr-number "$PR_NUMBER" \
+            --pr-title "$PR_TITLE" \
+            --pr-author "$PR_AUTHOR" \
+            --pr-branch "$PR_BRANCH" \
+            --pr-url "$PR_URL" \
+            --job-app "$JOB_APP" \
+            --job-terraform "$JOB_TF" \
+            --job-infracost "$JOB_COST" \
+            --job-security "$JOB_SEC" \
+            --total-usd "$TOTAL_USD" \
+            --p90-usd "$P90_USD" \
+            --limit-usd "$LIMIT_USD" \
+            --profile "$PROFILE" \
+            --environment "$ENV_NAME"
 

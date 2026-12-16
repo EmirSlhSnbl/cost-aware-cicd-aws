@@ -31,6 +31,8 @@ jobs:
     env:
       MAIL_USERNAME: ${{ secrets.MAIL_USERNAME }}
       MAIL_APP_PASSWORD: ${{ secrets.MAIL_APP_PASSWORD }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
     steps:
       - uses: actions/checkout@v4
 
@@ -64,3 +66,16 @@ jobs:
             | curl -fsS --ssl-reqd --url "smtps://smtp.gmail.com:465" \
                 --user "$MAIL_USERNAME:$MAIL_APP_PASSWORD" \
                 --mail-from "$MAIL_USERNAME" --mail-rcpt "$MAIL_USERNAME" -T -
+
+      - name: Notify Telegram (manual teardown)
+        if: always()
+        env:
+          RESULT: ${{ job.status }}
+        run: |
+          python3 ml/notify_telegram.py \
+            --mode event \
+            --event-type teardown \
+            --status "$RESULT" \
+            --repo "$GITHUB_REPOSITORY" \
+            --detail "Elle onaylı dev ortamı yıkımı: ${RESULT}" \
+            --run-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"

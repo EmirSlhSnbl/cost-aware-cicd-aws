@@ -39,6 +39,8 @@ jobs:
     env:
       MAIL_USERNAME: ${{ secrets.MAIL_USERNAME }}
       MAIL_APP_PASSWORD: ${{ secrets.MAIL_APP_PASSWORD }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       SIMULATE_FAILURE: ${{ inputs.simulate_failure == true && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@v4
@@ -225,3 +227,32 @@ jobs:
             | curl -fsS --ssl-reqd --url "smtps://smtp.gmail.com:465" \
                 --user "$MAIL_USERNAME:$MAIL_APP_PASSWORD" \
                 --mail-from "$MAIL_USERNAME" --mail-rcpt "$MAIL_USERNAME" -T -
+
+      - name: Notify Telegram (deploy / rollback)
+        if: always()
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          IP: ${{ steps.smoke.outputs.ip }}
+          RESULT: ${{ steps.rollback.outputs.result }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          if [ "$JOB_STATUS" = "success" ]; then
+            python3 ml/notify_telegram.py \
+              --mode event \
+              --event-type deploy \
+              --status success \
+              --repo "$GITHUB_REPOSITORY" \
+              --detail "Sürüm: ${TAG}" \
+              --detail "Canlı adres: http://${IP}:8080" \
+              --detail "Sağlık & sürüm duman testi geçti (ECS Fargate dev)" \
+              --run-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          else
+            python3 ml/notify_telegram.py \
+              --mode event \
+              --event-type deploy \
+              --status failure \
+              --repo "$GITHUB_REPOSITORY" \
+              --detail "Sürüm: ${TAG}" \
+              --detail "Kurtarma: ${RESULT:-deploy öncesi hata}" \
+              --run-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          fi

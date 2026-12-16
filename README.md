@@ -99,19 +99,21 @@ flowchart LR
 
 **Yeniden kullanılabilir şablon ve Telegram bildirim botu**
 - Herhangi bir AWS + Terraform deposundan tek blokla çağrılabilen `.github/workflows/finops-guard.yml` (`workflow_call`), `templates/` profil ön ayarları ve tek komutluk `scripts/bootstrap.ps1`.
-- Sıfır maliyetli (\$0), tünelsiz/ngrok'suz yerel Docker **n8n Telegram FinOps Botu** (`n8n/telegram-finops-bot.json`): her gece `01:00` (son 24 saat + `23:30` gece yıkımı teyidi), her Pazartesi `09:00` (haftalık), her ayın 1'i (aylık), 15 dk proaktif hata izleyicisi ve anlık `/durum`, `/24s`, `/hafta`, `/ay`, `/ozet` komutları.
+- **Günlük anomali, burn-rate ve 7/24 proaktif Telegram bildirimleri (`.github/workflows/daily-anomaly.yml`, `ml/collect_cost.py`, `ml/notify_telegram.py`):** Bilgisayar kapalıyken bile GitHub Actions üzerinden her PR'da (4 kapı + maliyet/P90), her AWS dağıtım/rollback'te, her gece yıkımında ve her sabah `09:00` (TR) canlı AWS kaynak + Cost Explorer anomali kontrolünde otomatik Telegram bildirimi gönderir (`TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` tanımlı değilse `fail-open` atlar).
+- Sıfır maliyetli (\$0), tünelsiz/ngrok'suz yerel Docker **n8n Telegram FinOps Botu** (`n8n/telegram-finops-bot.json`): etkileşimli `/durum`, `/24s`, `/hafta`, `/ay`, `/ozet` komutları ve yerel zamanlı özetler.
 
 ## Depo yapısı
 
 ```text
 .
 ├── .github/workflows/
-│   ├── pr.yml                 # Bu deponun PR denetimleri (app, terraform, infracost, security)
+│   ├── pr.yml                 # PR denetimleri (app, terraform, infracost, security) + proaktif Telegram özeti
 │   ├── finops-guard.yml       # Başka depolar için yeniden kullanılabilir workflow (workflow_call)
-│   ├── deploy.yml             # main'e merge sonrası /admin snapshot, ECR, ECS, sağlık testi, rollback
-│   ├── teardown.yml           # Elle onaylı ("destroy") dev ortamı temizliği
-│   └── nightly-teardown.yml   # Her gece 23:30 TR otomatik dev ortamı yıkımı
-├── app/                       # Flask Kitap Durağı uygulaması, /admin panosu, Dockerfile, 50 test (%100 kapsama)
+│   ├── deploy.yml             # main'e merge sonrası /admin snapshot, ECR, ECS, sağlık testi, rollback + Telegram
+│   ├── teardown.yml           # Elle onaylı ("destroy") dev ortamı temizliği + Telegram
+│   ├── nightly-teardown.yml   # Her gece 23:30 TR otomatik dev ortamı yıkımı + Telegram
+│   └── daily-anomaly.yml      # Her sabah 09:00 TR canlı AWS kaynak + Cost Explorer anomali/burn-rate + Telegram
+├── app/                       # Flask Kitap Durağı startup vitrini, /admin panosu, Dockerfile, 53 test (%100 kapsama)
 ├── terraform/
 │   ├── bootstrap/             # S3 remote state, OIDC sağlayıcısı ve plan/apply rolleri
 │   ├── modules/               # network, ecr, ecs + opsiyonel alb, rds, storage (S3 + DynamoDB)
@@ -119,7 +121,7 @@ flowchart LR
 ├── policy/
 │   ├── cost/                  # OPA bütçe politikası (budget.rego) ve 23 birim testi
 │   └── terraform/             # tags, forbidden, sizing politikaları ve 18 birim testi
-├── ml/                        # pricing, simulate, evaluate, forecast_pr, anomaly, validate, advisor, make_snapshot (102 test)
+├── ml/                        # pricing, simulate, forecast_pr, anomaly, collect_cost, notify_telegram, advisor (116 test)
 ├── templates/                 # solo / startup / enterprise finops-guard.yml ön ayarları + caller-pr.yml
 ├── scripts/
 │   └── bootstrap.ps1          # Yeni projeye tek komutluk kurulum betiği (-DryRun, -ShowOidcIds, -SetupGitHub)
@@ -162,7 +164,8 @@ Ayrıntılı adımlar, manuel `workflow_call` kullanımı, OIDC kurulumu ve soru
    | Repository **Variable** | `AWS_APPLY_ROLE_ARN` | `main` için apply rolü |
    | Repository **Secret** | `INFRACOST_API_KEY` | Infracost API anahtarı |
    | Repository **Secret** | `ANTHROPIC_API_KEY` | *(İsteğe bağlı)* AI Maliyet Danışmanı için |
-   | Repository **Secret** | `MAIL_USERNAME` / `MAIL_APP_PASSWORD` | *(İsteğe bağlı)* Dağıtım/yıkım e-posta bildirimi |
+   | Repository **Secret** | `MAIL_USERNAME` / `MAIL_APP_PASSWORD` | *(İsteğe bağlı)* Dağıtım/yıkım/anomali e-posta bildirimi |
+   | Repository **Secret** | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | *(İsteğe bağlı)* 7/24 proaktif PR, dağıtım, teardown ve sabah AWS/anomali Telegram bildirimleri |
 
 4. `main` dalı için bir Ruleset oluşturun ve dört denetimi zorunlu kılın: `app`, `terraform`, `infracost`, `security`.
 5. İlk PR'ı açın; Infracost, P90 ve bütçe kapısı otomatik çalışır.
@@ -177,6 +180,7 @@ Ayrıntılı adımlar, manuel `workflow_call` kullanımı, OIDC kurulumu ve soru
 | **4. Hatalı sürüm geri alma** | `CHAOS_UNHEALTHY=1` dağıtımı | `/health` 503 → ECS circuit breaker + Terraform rollback önceki sürüme döndü |
 | **5. Normal PR** | Küçük kod/doküman değişikliği | 4/4 kontrol yeşil; merge sonrası otomatik ECR + ECS Fargate dağıtımı |
 | **6. Şablon canlı testi** | Sıfırdan `finops-guard-deneme` deposu | `bootstrap.ps1` kurulumu sonrası PR #1 (10,36 $) ✅, PR #2 (244,55 $) ❌ engellendi |
+| **7. Startup canlı doğrulaması** | PR #45 (ALB+S3+DDB), PR #46 (RDS), PR #47 (4× Fargate) | #45 (30,07 $) **4/4 ✅**, #46 (26,97 $) **`terraform` ❌**, #47 (215,35 $) **`infracost` ❌** — 3/3 canlı AI Danışman |
 
 Uygulama uçları: `/` (Kitap Durağı), `/urunler`, `/sepet`, `/health`, `/version`, `/work?ms=1..500`, `/admin` (`ADMIN_TOKEN` tanımlıysa).
 
@@ -185,27 +189,28 @@ Uygulama uçları: `/` (Kitap Durağı), `/urunler`, `/sepet`, `/health`, `/vers
 Politika **kodu** ile politika **değerleri** ayrıdır:
 
 ```yaml
-profile: solo            # solo | startup | enterprise
+profile: startup         # solo | startup | enterprise
 environment: dev
 
 budget:
-  monthly_usd: 30
+  monthly_usd: 150       # aylık tavan (startup profili)
   mode: block            # block = engelle, warn = yalnızca uyar
   warn_at_percent: 80
   gate: max              # total (Infracost) | p90 (model) | max (büyüğü)
 
 environments:
-  dev:  { monthly_usd: 30 }
-  prod: { monthly_usd: 400, mode: warn }
+  dev:     { monthly_usd: 150, mode: block }
+  staging: { monthly_usd: 250, mode: block }
+  prod:    { monthly_usd: 600, mode: warn }
 
 rules:
-  max_increase_percent: 0   # 0 = kapalı
+  max_increase_percent: 30   # tek PR'da %30 üzeri artış engeli
 
 forecast:
   other_headroom_percent: 10
 
 guardrails:
-  allowed_resource_types: []
+  allowed_resource_types: [aws_lb]
 ```
 
 Öncelik: `environments` > `budget` > `profile` > yerleşik varsayılan. Maliyet verisi okunamazsa politika **fail-closed** davranır ve PR'ı reddeder.
@@ -242,12 +247,12 @@ Varsayılan `dev` mimarisi NAT Gateway ve ALB olmadan çalışır (0,25 vCPU / 0
 
 ## Testler
 
-Toplam **193 otomatik test vakası** her PR'da çalışır:
+Toplam **210 otomatik test vakası** her PR'da çalışır:
 
 | Küme | Kapsam |
 |---|---|
-| **Uygulama (`app/`)** | **50 pytest test vakası** (`main.py`, `shop.py`, `admin.py` — **%100 kapsama**, zorunlu kapı: **≥%90**) |
-| **ML & AI (`ml/`)** | **102 pytest test vakası** (`pricing`, `simulate`, `evaluate`, `forecast_pr`, `anomaly`, `validate`, `advisor`, `make_snapshot`) |
+| **Uygulama (`app/`)** | **53 pytest test vakası** (`main.py`, `shop.py`, `admin.py` — **%100 kapsama**, zorunlu kapı: **≥%90**) |
+| **ML, AI & Bildirim (`ml/`)** | **116 pytest test vakası** (`pricing`, `simulate`, `evaluate`, `forecast_pr`, `anomaly`, `collect_cost`, `notify_telegram`, `validate`, `advisor`, `make_snapshot`) |
 | **Politika (`policy/`)** | **41 Rego testi** (`budget_test`: 23, `forbidden_test`: 10, `policy_test`: 8) — `conftest verify` |
 | **Boru hattı & n8n** | Konteyner duman testi, Terraform `fmt`/`validate`/`plan`, Checkov, Trivy, `n8n` JSON/YAML doğrulaması |
 
@@ -267,5 +272,5 @@ python -m pytest --cov=main --cov=shop --cov=admin --cov-fail-under=90 -q
 - P90 oranları şu an benzetim verisiyle kalibre edilmiştir; çok-aylı gerçek AWS faturalarıyla kalibrasyon gerektirir.
 - `/admin` panosu gerçek zamanlı AWS canlı akışı değil, dağıtım anında CI tarafından üretilen salt-okunur anlık görüntüdür.
 - Yalnızca **AWS + Terraform** ve tek hesaplı yapı üzerinde sınanmıştır; fiyat verisi Infracost veritabanına bağlıdır.
-- `ml/anomaly.py` şu an yerel CLI aracı olarak çalışır; günlük zamanlanmış Cost Explorer iş akışına bağlanması gelecek çalışmadır.
-- Yerel `n8n` Telegram FinOps Botu bilgisayar ve Docker Desktop açıkken çalışır (7/24 kesintisiz bildirim için küçük bir bulut VM veya GitHub Actions cron'a taşınabilir).
+- `daily-anomaly.yml` Cost Explorer API'sini günde 1 kez çağırır (AWS çağrı ücreti 0,01 \$ → ayda ~0,30 \$); elle çalıştırırken `skip_cost_explorer=true` ile 0 \$ yalnızca canlı AWS kaynak denetimi yapılabilir.
+- Yerel `n8n` etkileşimli botu bilgisayar açıkken `/durum`, `/24s`, `/hafta`, `/ay` komutlarına yanıt verir; bilgisayar kapalıyken bile tüm proaktif PR/deploy/teardown/anomali bildirimleri GitHub Actions (`ml/notify_telegram.py`) tarafından **7/24 ücretsiz** gönderilir.
