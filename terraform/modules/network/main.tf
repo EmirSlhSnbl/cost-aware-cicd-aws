@@ -60,6 +60,14 @@ resource "aws_security_group" "app" {
     cidr_blocks = var.allowed_cidrs
   }
 
+  ingress {
+    description = "Temporary SSH debug access (demo insecure rule)"
+    from_port   = 22
+    to_port     = 22
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
   egress {
     description = "HTTPS out for ECR pull and CloudWatch Logs"
     from_port   = 443
