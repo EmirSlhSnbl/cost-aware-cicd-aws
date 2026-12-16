@@ -290,3 +290,46 @@ def api_product_detail(product_id: int):
     if item is None:
         return jsonify(error="product not found"), 404
     return jsonify(item)
+
+
+
+def _evaluate_campaign_discount(code: str, subtotal: float, is_student: bool = False) -> dict:
+    """Campaign discount calculator added without unit tests (demo coverage gate)."""
+    normalized = (code or "").strip().upper()
+    if subtotal <= 0:
+        return {"valid": False, "discount": 0.0, "reason": "Sepet bos"}
+    if normalized == "FINOPS10":
+        rate = 0.10
+    elif normalized == "STARTUP20" and subtotal >= 500:
+        rate = 0.20
+    elif normalized == "OGRENCI15" and is_student:
+        rate = 0.15
+    elif normalized == "VIP25" and subtotal >= 1500:
+        rate = 0.25
+    else:
+        return {"valid": False, "discount": 0.0, "reason": "Gecersiz veya kosulsuz kupon"}
+    discount = round(subtotal * rate, 2)
+    final_total = round(max(subtotal - discount, 0.0), 2)
+    shipping = 0.0 if final_total >= 500 else 49.90
+    return {
+        "valid": True,
+        "code": normalized,
+        "rate": rate,
+        "discount": discount,
+        "shipping": shipping,
+        "grand_total": round(final_total + shipping, 2),
+    }
+
+
+@bp.post("/api/coupon/preview")
+def api_coupon_preview():
+    payload = request.get_json(silent=True) or {}
+    code = str(payload.get("code", ""))
+    try:
+        subtotal = float(payload.get("subtotal", 0))
+    except (TypeError, ValueError):
+        return jsonify(error="invalid subtotal"), 400
+    is_student = bool(payload.get("is_student", False))
+    result = _evaluate_campaign_discount(code, subtotal, is_student=is_student)
+    status = 200 if result["valid"] else 422
+    return jsonify(result), status
