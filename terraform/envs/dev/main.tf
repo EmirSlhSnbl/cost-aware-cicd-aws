@@ -49,6 +49,8 @@ module "ecs" {
   subnet_ids           = module.network.public_subnet_ids
   security_group_id    = module.network.app_security_group_id
   app_port             = var.app_port
+  cpu                  = 1024
+  memory               = 2048
   desired_count        = var.desired_count
   environment          = var.chaos_unhealthy ? { CHAOS_UNHEALTHY = "1" } : {}
   target_group_arn     = var.enable_alb ? module.alb[0].target_group_arn : null
