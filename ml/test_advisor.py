@@ -57,7 +57,7 @@ def test_resource_list_is_capped():
         ("- <img src=x>", False),  # html
         ("```bash\nrm -rf\n```", False),  # code fence
         ("", False),
-        ("x" * 1000, False),  # too long
+        ("x" * (ad.MAX_CHARS + 50), False),  # too long
         ("- Mesai dışında kapatın.", True),  # no amounts at all is fine
     ],
 )
@@ -137,3 +137,94 @@ def test_cli_with_mocked_model(tmp_path, monkeypatch):
     src.write_text(json.dumps(DOC), encoding="utf-8")
     assert ad.main(["--forecast-json", str(src), "--out-md", str(out)]) == 0
     assert "danışmanı" in out.read_text(encoding="utf-8")
+
+
+def test_pr_context_is_sanitised_and_detects_failed_gates(tmp_path):
+    diag = tmp_path / "diag"
+    diag.mkdir()
+    (diag / "security.txt").write_text(
+        "Checkov FAILED CKV_AWS_24 https://evil.example <script> `rm -rf`\nport 22 open",
+        encoding="utf-8",
+    )
+    loaded = ad.load_diagnostics(diag)
+    assert "security" in loaded
+    assert "https://" not in loaded["security"]
+    assert "<script>" not in loaded["security"]
+    assert "`" not in loaded["security"]
+
+    f = ad.build_facts(
+        DOC,
+        150,
+        pr_context={
+            "pr_title": "feat: add SSH <tag> https://x.test",
+            "changed_files": [
+                "terraform/modules/network/main.tf",
+                "../../bad path!.py",
+            ],
+            "gates": {
+                "app": "success",
+                "terraform": "success",
+                "infracost": "success",
+                "security": "failure",
+                "evil": "drop table",
+            },
+            "diagnostics": loaded,
+        },
+    )
+    review = f["pr_review"]
+    assert review["failed_gates"] == ["security"]
+    assert "evil" not in review["gates"]
+    assert "https://" not in review["pr_title"]
+    assert "<tag>" not in review["pr_title"]
+    assert review["changed_files"][0] == "terraform/modules/network/main.tf"
+    assert "CKV_AWS_24" in review["diagnostics"]["security"]
+
+
+def test_cli_passes_pr_diagnostics_and_resolves_env_limit(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
+    seen = {}
+
+    def fake_call(f, k):
+        seen["facts"] = f
+        return "- Maliyet 10.36 $ (limit 150 $).\n- security kapısı CKV_AWS_24 yüzünden kırıldı."
+
+    monkeypatch.setattr(ad, "call_model", fake_call)
+    cfg = tmp_path / "finops-guard.yml"
+    cfg.write_text(
+        "profile: solo\nenvironment: dev\nenvironments:\n  dev: { monthly_usd: 150, mode: block }\n",
+        encoding="utf-8",
+    )
+    diag = tmp_path / "diag"
+    diag.mkdir()
+    (diag / "security.txt").write_text("CKV_AWS_24 port 22", encoding="utf-8")
+    src, out = tmp_path / "f.json", tmp_path / "a.md"
+    src.write_text(json.dumps(DOC), encoding="utf-8")
+
+    rc = ad.main(
+        [
+            "--forecast-json",
+            str(src),
+            "--config",
+            str(cfg),
+            "--out-md",
+            str(out),
+            "--pr-title",
+            "fix: network sg",
+            "--changed-files",
+            "terraform/modules/network/main.tf,app/shop.py",
+            "--job-app",
+            "success",
+            "--job-terraform",
+            "success",
+            "--job-infracost",
+            "success",
+            "--job-security",
+            "failure",
+            "--diagnostics-dir",
+            str(diag),
+        ]
+    )
+    assert rc == 0
+    assert seen["facts"]["budget_limit_usd"] == 150.0
+    assert seen["facts"]["pr_review"]["failed_gates"] == ["security"]
+    assert "CKV_AWS_24" in out.read_text(encoding="utf-8")

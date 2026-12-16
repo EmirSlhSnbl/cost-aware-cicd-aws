@@ -42,6 +42,26 @@ def _fmt_usd(val) -> str:
         return "-"
 
 
+def _extract_advisor_bullets(path: Path | None, max_chars: int = 650) -> str:
+    """Pull plain bullet lines from advisor.md for Telegram summary."""
+    if not path or not path.exists():
+        return ""
+    try:
+        raw = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    kept = []
+    for line in raw.splitlines():
+        s = line.strip()
+        if not s or s.startswith("###") or s.startswith("<sub"):
+            continue
+        kept.append(s)
+    joined = "\n".join(kept).strip()
+    if len(joined) > max_chars:
+        joined = joined[:max_chars].rstrip() + "…"
+    return joined
+
+
 def format_pr_message(
     repo: str,
     pr_number: str,
@@ -55,6 +75,7 @@ def format_pr_message(
     limit_usd: str = "",
     profile: str = "",
     environment: str = "",
+    advisor_text: str = "",
 ) -> str:
     statuses = [v.lower() for v in jobs.values()]
     all_ok = bool(statuses) and all(s in {"success", "skipped"} for s in statuses)
@@ -93,6 +114,11 @@ def format_pr_message(
                 else ""
             )
             lines.append(f"  🎯 Limit{tag}: <b>{_fmt_usd(limit_usd)}/ay</b>")
+
+    if advisor_text:
+        lines.append("")
+        lines.append("<b>🤖 AI FinOps &amp; PR Danışmanı:</b>")
+        lines.append(_esc(advisor_text))
 
     if pr_url:
         lines.append("")
@@ -331,6 +357,7 @@ def main(argv=None) -> int:
     parser.add_argument("--limit-usd", default="")
     parser.add_argument("--profile", default="")
     parser.add_argument("--environment", default="")
+    parser.add_argument("--advisor-md", type=Path, default=None)
 
     # Daily mode args
     parser.add_argument("--aws-json", type=Path, default=None)
@@ -368,6 +395,7 @@ def main(argv=None) -> int:
             limit_usd=args.limit_usd,
             profile=args.profile,
             environment=args.environment,
+            advisor_text=_extract_advisor_bullets(args.advisor_md),
         )
     elif args.mode == "daily":
         text = format_daily_message(

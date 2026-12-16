@@ -183,3 +183,30 @@ def test_send_telegram_success_payload_and_truncation(monkeypatch):
     assert nt.send_telegram(long_text, "tok", "chat-1") is True
     assert captured["body"]["chat_id"] == "chat-1"
     assert len(captured["body"]["text"]) <= nt.MAX_MESSAGE_LEN + 5
+
+
+def test_pr_message_includes_advisor_bullets(tmp_path):
+    adv = tmp_path / "advisor.md"
+    adv.write_text(
+        "### Yapay zekâ FinOps & PR danışmanı (bilgi amaçlı)\n\n"
+        "- Maliyet 30.07 $ ve limit altında.\n"
+        "- security kapısında Port 22 kuralını kapatın.\n\n"
+        "<sub>Model: claude-haiku-5-5.</sub>\n",
+        encoding="utf-8",
+    )
+    bullets = nt._extract_advisor_bullets(adv)
+    assert "###" not in bullets
+    assert "<sub>" not in bullets
+    assert "Port 22" in bullets
+    msg = nt.format_pr_message(
+        repo="owner/repo",
+        pr_number="51",
+        pr_title="ssh fix",
+        pr_author="dev",
+        pr_branch="feat/sg",
+        pr_url="https://example.com/pr/51",
+        jobs={"security": "failure"},
+        advisor_text=bullets,
+    )
+    assert "AI FinOps &amp; PR Danışmanı" in msg
+    assert "Port 22" in msg
