@@ -39,7 +39,7 @@ Bu depoyu yerelinize indirdikten sonra hedef projenize kurmak için:
 .\scripts\bootstrap.ps1 -TargetDir C:\dev\yeni-proje -Profile solo -TerraformDir terraform/envs/dev
 ```
 
-> **Sürüm sabitleme:** `v1.0` etiketi yayınlandıktan sonra `-GuardRef v1.0` parametresini vererek iş akışını kararlı sürüme sabitleyebilirsiniz.
+> **Sürüm sabitleme:** Kararlı sürüme sabitlemek için `-GuardRef v1.1` (veya `v1.0`) parametresini kullanabilirsiniz.
 
 ### İsteğe Bağlı Bayraklar
 

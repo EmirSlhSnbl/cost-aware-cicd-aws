@@ -18,9 +18,11 @@ Geliştirici ── PR açar ──► GitHub Actions (pr.yml / finops-guard.yml
                               ├─ app        : ruff, pytest (≥%90 kapsama), Docker smoke, ml testleri
                               ├─ terraform  : OIDC plan rolü -> fmt, validate, plan -> Conftest
                               │               (etiket, yapılandırılabilir yasaklı kaynak, boyut)
-                              ├─ infracost  : maliyet farkı -> P90 tahmini + tasarruf önerisi
-                              │               -> salt-okunur AI Danışman -> OPA bütçe kapısı
+                              ├─ infracost  : maliyet farkı -> P90 tahmini + tasarruf önerisi -> OPA bütçe kapısı
                               └─ security   : Checkov (Terraform katı mod), Trivy (Docker CVE)
+                                    │
+                                    └─► notify-telegram (4 kapı sonrası):
+                                        AI FinOps & PR Danışmanı (hata teşhisi + çözüm) -> PR yorumu + 7/24 Telegram
 
    4 zorunlu kontrolün tamamı yeşil olmadan main dalına birleştirme yapılamaz.
 
@@ -28,8 +30,8 @@ main dalına birleşince (deploy.yml):
    cost_snapshot (/admin) ─► ECR (sha-<7>) ─► terraform apply ─► /health & /version
                                                                      └─ hata -> otomatik rollback
 
-Dağıtım sonrası, Şablonlaştırma & Bildirim:
-   nightly-teardown.yml (23:30 TR) · ml/anomaly.py · ml/validate.py · workflow_call + bootstrap.ps1 · n8n Telegram Bot ($0)
+Dağıtım sonrası, Zamanlanmış İzleme & Şablonlaştırma:
+   nightly-teardown.yml (23:30 TR) · daily-anomaly.yml (09:00 TR AWS + Medyan/MAD + Telegram) · workflow_call + bootstrap.ps1 · yerel n8n Telegram Bot ($0)
 ```
 
 ## Rehberler ve Haftalık Notlar
@@ -66,6 +68,8 @@ Dağıtım sonrası, Şablonlaştırma & Bildirim:
 | Conftest (OPA) | v0.56.0 | Bütçe ve Terraform plan politikaları (`policy/`) |
 | Checkov | `bridgecrewio/checkov-action@v12` | Terraform güvenlik taraması (`.checkov.yaml`) |
 | Trivy | v0.70.0 (SHA256 doğrulamalı) + `trivy-action@v0.36.0` | Docker imaj zafiyet taraması |
+| AI FinOps & PR Danışmanı | Anthropic `claude-haiku-5-5` (`ml/advisor.py`) | 4 kapı sonrası maliyet + hata teşhisi + PR özeti (`fail-open`) |
+| 7/24 İzleme & Bildirim | `daily-anomaly.yml`, `ml/collect_cost.py`, `ml/notify_telegram.py`, yerel `n8n` | Sabah 09:00 canlı AWS + anomali ve her olayda proaktif Telegram |
 
 ## Temel kavramlar sözlüğü
 
