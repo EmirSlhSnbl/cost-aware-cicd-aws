@@ -1,0 +1,8 @@
+# FinOps Guard — Politika, bütçe yapılandırması ve CI/CD iş akışları
+# değişiklikleri için depo sahibi incelemesi zorunluluğu.
+/finops-guard.yml       @EmirSlhSnbl
+/policy/                @EmirSlhSnbl
+/.github/workflows/     @EmirSlhSnbl
+/.checkov.yaml          @EmirSlhSnbl
+/.trivyignore           @EmirSlhSnbl
+/terraform/bootstrap/   @EmirSlhSnbl
