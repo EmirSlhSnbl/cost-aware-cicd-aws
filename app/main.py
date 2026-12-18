@@ -89,9 +89,6 @@ def health():
     # CHAOS_UNHEALTHY lets us rehearse a failed deployment on purpose (rollback demo).
     if os.getenv("CHAOS_UNHEALTHY") == "1":
         return jsonify(status="unhealthy"), 503
-    # Demo 5: Yalnizca canli AWS ortaminda (DYNAMODB_TABLE tanimliyken) arizali surum simulasyonu
-    if os.getenv("DYNAMODB_TABLE"):
-        return jsonify(status="unhealthy", reason="demo-5-broken-release"), 503
     return jsonify(status="ok"), 200
 
 
