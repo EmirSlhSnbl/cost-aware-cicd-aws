@@ -76,6 +76,7 @@ flowchart LR
 | 12 | Günlük anomali tespiti (Medyan+MAD, burn-rate) ve gerçek fatura doğrulama (`anomaly.py`, `validate.py`) | ✅ Tamamlandı |
 | 13 | Salt-okunur, prompt-injection ve halüsinasyon filtreli AI Maliyet Danışmanı (`advisor.py`) | ✅ Tamamlandı |
 | 14 | Şablonlaştırma (`workflow_call`, `templates/`, `bootstrap.ps1`), sıfırdan depoda canlı test ve yerel `n8n` Telegram FinOps Botu | ✅ Tamamlandı |
+| Canlı Startup | **SprintFlow** Mini-SaaS (`ALB + ECS Fargate + DynamoDB + S3`, en az yetkili Task Role) ve yerel **Geliştirici Canlı CI/CD Kokpiti (`dev-console/`)** | ✅ Tamamlandı |
 
 ## Özellikler
 
@@ -100,8 +101,9 @@ flowchart LR
 - Salt-okunur, araçsız, prompt-injection korumalı ve tüm dolar tutarlarını doğrulayan **AI FinOps & PR Danışmanı** (`ml/advisor.py`) — 4 kapı bittikten sonra çalışır, kırılan kapı varsa nedenini ve çözüm adımlarını Türkçe özetleyip hem PR yorumuna hem Telegram'a basar; asla PR engellemez.
 - AWS Cost Explorer CSV verisinde Medyan + MAD anomali tespiti, ay sonu burn-rate projeksiyonu (`ml/anomaly.py`) ve gerçek fatura karşılaştırması (`ml/validate.py`).
 
-**Yeniden kullanılabilir şablon ve Telegram bildirim botu**
+**Yeniden kullanılabilir şablon, canlı kokpit ve Telegram bildirimleri**
 - Herhangi bir AWS + Terraform deposundan tek blokla çağrılabilen `.github/workflows/finops-guard.yml` (`workflow_call`), `templates/` profil ön ayarları ve tek komutluk `scripts/bootstrap.ps1`.
+- **Geliştirici Canlı CI/CD Kokpiti (`dev-console/`):** Harici paket gerektirmeyen (%100 Python stdlib, \$0) yerel SSE arayüzü (`http://127.0.0.1:5055`). 4 kapı + Telegram kapısını yan yana gösterir, her adımın ne yaptığını anlık Türkçe açıklar, ETag (`304`) ile GitHub API kotasını korur, hata anında ham log + kök neden + kopyalanabilir çözüm komutu ve masaüstü/toast bildirimi üretir.
 - **Günlük anomali, burn-rate ve 7/24 proaktif Telegram bildirimleri (`.github/workflows/daily-anomaly.yml`, `ml/collect_cost.py`, `ml/notify_telegram.py`):** Bilgisayar kapalıyken bile GitHub Actions üzerinden her PR'da (4 kapı + maliyet/P90), her AWS dağıtım/rollback'te, her gece yıkımında ve her sabah `09:00` (TR) canlı AWS kaynak + Cost Explorer anomali kontrolünde otomatik Telegram bildirimi gönderir (`TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` tanımlı değilse `fail-open` atlar).
 - Sıfır maliyetli (\$0), tünelsiz/ngrok'suz yerel Docker **n8n Telegram FinOps Botu** (`n8n/telegram-finops-bot.json`): etkileşimli `/durum`, `/24s`, `/hafta`, `/ay`, `/ozet` komutları ve yerel zamanlı özetler.
 
@@ -118,11 +120,12 @@ flowchart LR
 │       ├── teardown.yml           # Elle onaylı ("destroy") dev ortamı temizliği + Telegram
 │       ├── nightly-teardown.yml   # Her gece 23:30 TR otomatik dev ortamı yıkımı + Telegram
 │       └── daily-anomaly.yml      # Her sabah 09:00 TR canlı AWS kaynak + Cost Explorer anomali/burn-rate + Telegram
-├── app/                       # Flask Kitap Durağı startup vitrini, /admin panosu, Dockerfile, 53 test (%100 kapsama)
+├── app/                       # SprintFlow Startup Mini-SaaS (Flask, DynamoDB+S3 / bellek, /admin, Dockerfile, 60 test, %99,5 kapsama)
+├── dev-console/               # Yerel ($0, stdlib) Geliştirici Canlı CI/CD Kokpiti (SSE, 5 kapı yan yana, hata teşhis motoru)
 ├── terraform/
 │   ├── bootstrap/             # S3 remote state, OIDC sağlayıcısı ve plan/apply rolleri
-│   ├── modules/               # network, ecr, ecs + opsiyonel alb, rds, storage (S3 + DynamoDB)
-│   └── envs/dev/              # dev ortamı (enable_alb, enable_rds, enable_storage bayrakları)
+│   ├── modules/               # network, ecr, ecs (Task Role destekli) + alb, rds, storage (S3 + DynamoDB)
+│   └── envs/dev/              # dev ortamı (yalın startup: ALB + ECS Fargate + DynamoDB + S3 + en az yetkili Task Role)
 ├── policy/
 │   ├── cost/                  # OPA bütçe politikası (budget.rego) ve 23 birim testi
 │   └── terraform/             # tags, forbidden, sizing politikaları ve 18 birim testi
@@ -190,7 +193,9 @@ Ayrıntılı adımlar, manuel `workflow_call` kullanımı, OIDC kurulumu ve soru
 | **9. Anti-Tampering (Kurcalama)** | `finops-guard-deneme` PR #3 (`30$ → 9999$`, `warn`) | Şablon `base/` dosyasını okuyarak 19 sn'de **`finops-cost` ❌** engelledi |
 | **10. Canlı Rollback, Teardown & Sabah Botu** | `simulate_failure=true` (`Run 49894517079`), `Tear down dev`, `daily-anomaly` | `Deploy` ❌ → **`Roll back` ✅** + Telegram ✅; `Teardown` ✅ (0 \$); `daily-anomaly` ✅ |
 
-Uygulama uçları: `/` (Kitap Durağı), `/urunler`, `/sepet`, `/health`, `/version`, `/work?ms=1..500`, `/admin` (`ADMIN_TOKEN` tanımlıysa).
+Uygulama uçları (**SprintFlow**): `/` (Kanban Panosu), `/gorev/<id>` (Görev Detay, Yorum & S3 Ekleri), `/dosyalar` (S3 Deposu & CSV/JSON Sprint Rapor Arşivi), `/mimari` (Canlı AWS Telemetrisi), `/api/tasks`, `/api/files`, `/api/reports/export`, `/api/stats`, `/health`, `/version`, `/work?ms=1..500`, `/admin` (`ADMIN_TOKEN` tanımlıysa).
+
+Yerel Geliştirici Canlı CI/CD Kokpiti: `.\dev-console\start.ps1` → `http://127.0.0.1:5055` (ayrıntılar: [dev-console/README.md](dev-console/README.md)).
 
 ## Yapılandırma (`finops-guard.yml`)
 
@@ -248,21 +253,22 @@ guardrails:
 
 ## Maliyet uyarısı
 
-Varsayılan `dev` mimarisi NAT Gateway ve ALB olmadan çalışır (0,25 vCPU / 0,5 GB Fargate ≈ günde 0,45 $; `terraform.tfvars` içinde `desired_count = 0` tutulur).
+Aktif yalın startup `dev` konfigürasyonu (`enable_alb = true`, `enable_storage = true`, `desired_count = 1`, `enable_rds = false`): ALB + 0,25 vCPU / 512 MB Fargate + 1 Public IPv4 + on-demand DynamoDB/S3 ≈ **günde ~1,16 \$** (KDV dahil ~1,40 \$/gün; 1 haftalık canlı test ~9,80 \$).
 
-- `nightly-teardown.yml` her gece **23:30 (İstanbul)** dev ortamını otomatik yıkar (demo günlerinde `KEEP_DEV_UP=true` Variable'ı ile duraklatılabilir).
-- İstediğiniz an `GitHub → Actions → Tear down dev` iş akışını `destroy` onayıyla çalıştırabilirsiniz.
-- Opsiyonel `enable_alb` ve `enable_rds` bayrakları yalnızca demo ve ölçüm sırasında açılmalıdır.
+- `nightly-teardown.yml` her gece **23:30 (İstanbul)** dev ortamını otomatik yıkar (1 haftalık canlı testlerde `KEEP_DEV_UP=true` Variable'ı ile duraklatılabilir).
+- İstediğiniz an `GitHub → Actions → Tear down dev` iş akışını `destroy` onayıyla çalıştırarak AWS kaynaklarını **0 \$** seviyesine indirebilirsiniz.
+- `enable_rds` bayrağı varsayılan olarak kapalıdır ve `startup` profilinde OPA tarafından engellenir.
 
 ## Testler
 
-Toplam **213 otomatik test vakası** her PR'da çalışır:
+Toplam **224 otomatik test vakası** yerelde ve CI'da çalışır:
 
 | Küme | Kapsam |
 |---|---|
-| **Uygulama (`app/`)** | **53 pytest test vakası** (`main.py`, `shop.py`, `admin.py` — **%100 kapsama**, zorunlu kapı: **≥%90**) |
+| **Uygulama (`app/`)** | **60 pytest test vakası** (`main.py`, `saas.py`, `storage.py`, `admin.py` — **%99,5 kapsama**, zorunlu kapı: **≥%90**) |
 | **ML, AI & Bildirim (`ml/`)** | **119 pytest test vakası** (`pricing`, `simulate`, `evaluate`, `forecast_pr`, `anomaly`, `collect_cost`, `notify_telegram`, `validate`, `advisor`, `make_snapshot`) |
 | **Politika (`policy/`)** | **41 Rego testi** (`budget_test`: 23, `forbidden_test`: 10, `policy_test`: 8) — `conftest verify` |
+| **Geliştirici Kokpiti (`dev-console/`)** | **4 pytest test vakası** (aşama bilgi tabanı, ham log teşhisi, SSE olay farkı, ETag 304 önbelleği) |
 | **Boru hattı & n8n** | Konteyner duman testi, Terraform `fmt`/`validate`/`plan`, Checkov, Trivy, `n8n` JSON/YAML doğrulaması |
 
 Yerelde (Windows/PowerShell, sanal ortam etkinken):
@@ -270,7 +276,7 @@ Yerelde (Windows/PowerShell, sanal ortam etkinken):
 ```powershell
 cd app
 python -m ruff check .
-python -m pytest --cov=main --cov=shop --cov=admin --cov-fail-under=90 -q
+python -m pytest --cov=main --cov=saas --cov=storage --cov=admin --cov-fail-under=90 -q
 ```
 
 > Windows Uygulama Denetimi `.exe` dosyalarını engelliyorsa `pytest` ve `ruff` yerine `python -m pytest` / `python -m ruff` kullanın.

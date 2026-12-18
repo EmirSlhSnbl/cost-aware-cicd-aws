@@ -136,3 +136,23 @@ def test_enrich_and_diff_events_emit_live_notifications():
 
     ev2 = server.diff_events(d1, d2)
     assert any(e["severity"] == "error" and "Lint (ruff)" in e["title"] for e in ev2)
+
+
+def test_github_client_uses_etag_304_without_burning_quota():
+    import github_client
+
+    cli = github_client.GitHubClient(repo="owner/repo", token="")
+    calls = []
+
+    def fake_request(url, timeout=12, etag=None):
+        calls.append(etag)
+        if etag == '"abc123"':
+            return None, {"etag": '"abc123"'}, 304
+        return b'{"workflow_runs": []}', {"etag": '"abc123"'}, 200
+
+    cli._request_raw = fake_request
+    first = cli._get_json("/repos/owner/repo/actions/runs")
+    second = cli._get_json("/repos/owner/repo/actions/runs")
+    assert first == {"workflow_runs": []}
+    assert second == {"workflow_runs": []}
+    assert calls == [None, '"abc123"']

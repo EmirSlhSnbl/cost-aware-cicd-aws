@@ -37,6 +37,7 @@ Dağıtım sonrası, Zamanlanmış İzleme & Şablonlaştırma:
 ## Rehberler ve Haftalık Notlar
 
 - **Yeni Projeye Kurulum Rehberi:** [kurulum-rehberi.md](kurulum-rehberi.md) (`workflow_call`, `solo`/`startup`/`enterprise` ön ayarları, `scripts/bootstrap.ps1`)
+- **Geliştirici Canlı CI/CD Kokpiti:** [../dev-console/README.md](../dev-console/README.md) (yerel `http://127.0.0.1:5055` SSE arayüzü, 5 kapı yan yana, anlık adım açıklamaları ve ham log hata teşhis motoru)
 - **Yerel n8n Telegram FinOps Botu:** [../n8n/README.md](../n8n/README.md) (`01:00` günlük, Pazartesi haftalık, aylık, 15 dk hata izleyicisi ve `/durum`, `/24s`, `/hafta`, `/ay`, `/ozet` komutları)
 
 | Hafta | Konu | Durum | Belge |
@@ -61,7 +62,7 @@ Dağıtım sonrası, Zamanlanmış İzleme & Şablonlaştırma:
 |---|---|---|
 | Terraform | 1.10.5 (CI), en az 1.10 | Altyapı kodu (`terraform/`) |
 | AWS provider | `~> 6.0` | Terraform modülleri |
-| Python, Flask, Gunicorn | 3.12, 3.0.3, 22.0.0 | Örnek uygulama (`app/`) ve ML katmanı (`ml/`) |
+| Python, Flask, Gunicorn, Boto3 | 3.12, 3.0.3, 22.0.0, 1.45.3 | SprintFlow SaaS (`app/` — DynamoDB+S3) ve ML katmanı (`ml/`) |
 | Docker taban imajı | `python:3.12-slim` | Multi-stage, non-root (`appuser`) |
 | GitHub Actions | `checkout@v4`, `setup-python@v5`, `setup-terraform@v3`, `configure-aws-credentials@v4` | CI/CD ve `workflow_call` şablonu |
 | Infracost | `infracost/actions/setup@v3` | Statik maliyet tahmini ve PR diff yorumu |
