@@ -32,6 +32,12 @@
 </section>
 
 <section class="card">
+  <h2>Ekip İş Yükü Dağılımı (Canlı v2.4)</h2>
+  <div class="telemetry-row">
+    {% for w in stats.team_workload %}
+    <div><span>{{ w.member }}</span><strong>{{ w.active }} aktif · {{ w.done }} bitti</strong></div>
+    {% endfor %}
+  </div>
   <h2>Canlı Telemetri &amp; API Uç Noktaları</h2>
   <div class="telemetry-row">
     <div><span>Bölge</span><strong>{{ cloud.region }}</strong></div>

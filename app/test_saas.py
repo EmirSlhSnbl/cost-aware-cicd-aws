@@ -189,3 +189,4 @@ def test_api_report_export_and_stats(client):
     assert stats["total_files"] >= 3
     assert stats["backend"]["tasks_backend"] == "memory"
     assert len(stats["project_progress"]) >= 3
+    assert len(stats["team_workload"]) >= 3
