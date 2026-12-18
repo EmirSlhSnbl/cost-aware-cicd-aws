@@ -297,10 +297,16 @@ class PipelineMonitor:
                 self._subscribers.remove(q)
 
     def _compute_poll_interval(self) -> int:
+        # Kota sıfırlandıysa reset zamanına kadar gereksiz istek atma
+        rem = self.client.rate_limit.get("remaining")
+        rst = self.client.rate_limit.get("reset")
+        if rem == 0 and isinstance(rst, int):
+            wait = max(30, int(rst - time.time()) + 5)
+            return min(wait, 600)
         has_active = any(r.get("status") in ("queued", "in_progress") for r in self.runs[:5])
         if self.client.token:
-            return 4 if has_active else 15
-        return 15 if has_active else 45
+            return 4 if has_active else 20
+        return 20 if has_active else 60
 
     def _loop(self) -> None:
         while not self._stop.is_set():
@@ -342,6 +348,7 @@ class PipelineMonitor:
             )
 
             with self._lock:
+                prev_detail = self.detail
                 if self.auto_follow_active and active_run is not None:
                     self.selected_run_id = active_run["id"]
                 if self.selected_run_id is not None:
@@ -352,18 +359,44 @@ class PipelineMonitor:
 
             new_detail: dict[str, Any] | None = None
             if target_run is not None:
-                jobs = self.client.fetch_jobs(target_run["id"])
-                comments = (
-                    self.client.fetch_pr_comments(target_run["pr_number"])
-                    if target_run.get("pr_number")
-                    else {"cost_md": "", "advisor_md": ""}
+                # Tamamlanmış ve değişmemiş run için jobs/comments tekrar çekme (kotayı korur)
+                already_done = (
+                    prev_detail is not None
+                    and prev_detail["run"]["id"] == target_run["id"]
+                    and prev_detail["run"].get("status") == "completed"
+                    and target_run.get("status") == "completed"
+                    and prev_detail["run"].get("updated_at") == target_run.get("updated_at")
                 )
-                new_detail = enrich_run_detail(
-                    target_run,
-                    jobs,
-                    comments,
-                    log_fetcher=self.client.fetch_job_log,
-                )
+                if already_done:
+                    new_detail = prev_detail
+                else:
+                    jobs = self.client.fetch_jobs(target_run["id"])
+                    # Yorumları yalnızca tamamlanmış PR'da veya yeni seçildiğinde çek
+                    fetch_comments = bool(target_run.get("pr_number")) and (
+                        target_run.get("status") == "completed"
+                        or prev_detail is None
+                        or prev_detail["run"]["id"] != target_run["id"]
+                        or any(
+                            j.get("name") in ("infracost", "notify-telegram")
+                            and j.get("status") == "completed"
+                            for j in jobs
+                        )
+                    )
+                    if fetch_comments:
+                        comments = self.client.fetch_pr_comments(target_run["pr_number"])
+                    elif prev_detail and prev_detail["run"]["id"] == target_run["id"]:
+                        comments = {
+                            "cost_md": prev_detail.get("cost_md", ""),
+                            "advisor_md": prev_detail.get("advisor_md", ""),
+                        }
+                    else:
+                        comments = {"cost_md": "", "advisor_md": ""}
+                    new_detail = enrich_run_detail(
+                        target_run,
+                        jobs,
+                        comments,
+                        log_fetcher=self.client.fetch_job_log,
+                    )
 
             with self._lock:
                 new_events = diff_events(self.detail, new_detail)

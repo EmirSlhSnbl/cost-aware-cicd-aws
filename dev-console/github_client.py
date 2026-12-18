@@ -63,6 +63,7 @@ class GitHubClient:
         }
         self._opener = urllib.request.build_opener(_SafeAuthRedirectHandler())
         self._log_cache: dict[int, tuple[float, str]] = {}
+        self._etag_cache: dict[str, tuple[str, Any]] = {}
 
     def set_repo(self, repo: str) -> None:
         cleaned = repo.strip().strip("/")
@@ -70,8 +71,11 @@ class GitHubClient:
             raise ValueError("Repo 'kullanici/repo-adi' biçiminde olmalıdır.")
         self.repo = cleaned
         self._log_cache.clear()
+        self._etag_cache.clear()
 
-    def _headers(self, accept: str = "application/vnd.github+json") -> dict[str, str]:
+    def _headers(
+        self, accept: str = "application/vnd.github+json", etag: str | None = None
+    ) -> dict[str, str]:
         headers = {
             "Accept": accept,
             "User-Agent": "FinOps-Guard-DevConsole/1.0",
@@ -79,18 +83,33 @@ class GitHubClient:
         }
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
+        if etag:
+            headers["If-None-Match"] = etag
         return headers
 
-    def _request_raw(self, url: str, timeout: int = 12) -> tuple[bytes, dict[str, str]]:
-        req = urllib.request.Request(url, headers=self._headers())
+    def _request_raw(
+        self, url: str, timeout: int = 12, etag: str | None = None
+    ) -> tuple[bytes | None, dict[str, str], int]:
+        req = urllib.request.Request(url, headers=self._headers(etag=etag))
         try:
             with self._opener.open(req, timeout=timeout) as resp:
                 hdrs = {k.lower(): v for k, v in resp.headers.items()}
                 self._update_rate_limit(hdrs)
-                return resp.read(), hdrs
+                return resp.read(), hdrs, resp.status
         except urllib.error.HTTPError as exc:
             hdrs = {k.lower(): v for k, v in (exc.headers.items() if exc.headers else [])}
             self._update_rate_limit(hdrs)
+            if exc.code == 304:
+                return None, hdrs, 304
+            if exc.code == 403 and self.rate_limit.get("remaining") == 0:
+                reset_ts = self.rate_limit.get("reset")
+                reset_str = ""
+                if isinstance(reset_ts, int):
+                    reset_str = f" (sıfırlanma: {time.strftime('%H:%M:%S', time.localtime(reset_ts))})"
+                raise RuntimeError(
+                    f"GitHub API kotası doldu (0/{self.rate_limit.get('limit', 60)}){reset_str}. "
+                    "Saatte 5.000 istek ve ham loglar için dev-console/.env içine GITHUB_TOKEN ekleyin."
+                ) from exc
             raise RuntimeError(f"GitHub API HTTP {exc.code}: {exc.reason}") from exc
         except urllib.error.URLError as exc:
             raise RuntimeError(f"GitHub bağlantı hatası: {exc.reason}") from exc
@@ -107,8 +126,15 @@ class GitHubClient:
             self.rate_limit["reset"] = int(rst)
 
     def _get_json(self, path: str) -> Any:
-        data, _ = self._request_raw(f"{API_BASE}{path}")
-        return json.loads(data.decode("utf-8"))
+        cached_etag, cached_data = self._etag_cache.get(path, (None, None))
+        data, hdrs, status = self._request_raw(f"{API_BASE}{path}", etag=cached_etag)
+        if status == 304 and cached_data is not None:
+            return cached_data
+        parsed = json.loads((data or b"{}").decode("utf-8"))
+        new_etag = hdrs.get("etag")
+        if new_etag:
+            self._etag_cache[path] = (new_etag, parsed)
+        return parsed
 
     def fetch_runs(self, per_page: int = 14) -> list[dict[str, Any]]:
         payload = self._get_json(f"/repos/{self.repo}/actions/runs?per_page={per_page}")
@@ -190,11 +216,11 @@ class GitHubClient:
         if cached and now - cached[0] < 300:
             return cached[1]
         try:
-            raw, _ = self._request_raw(
+            raw, _, _ = self._request_raw(
                 f"{API_BASE}/repos/{self.repo}/actions/jobs/{job_id}/logs",
                 timeout=15,
             )
-            text = raw.decode("utf-8", errors="replace")
+            text = (raw or b"").decode("utf-8", errors="replace")
             # Çok büyük loglarda son 160 KB yeterlidir
             if len(text) > 160_000:
                 text = text[-160_000:]
