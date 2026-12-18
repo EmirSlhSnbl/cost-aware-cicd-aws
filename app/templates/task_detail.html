@@ -122,6 +122,7 @@
       <div><span>Güncelleme:</span> <small>{{ task.updated_at }}</small></div>
     </div>
 
+    <button type="button" class="btn btn-secondary full" onclick="cloneTask('{{ task.id }}')">Görevi Kopyala</button>
     <button type="button" class="btn btn-danger full" onclick="deleteTask('{{ task.id }}')">Görevi Sil</button>
   </aside>
 </section>

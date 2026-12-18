@@ -133,3 +133,14 @@ async function exportReport(format) {
   showToast(`Rapor arşivlendi: ${data.name}`);
   setTimeout(() => { window.location.href = "/dosyalar"; }, 550);
 }
+
+async function cloneTask(taskId) {
+  const res = await fetch(`/api/tasks/${encodeURIComponent(taskId)}/clone`, { method: "POST" });
+  const data = await res.json();
+  if (!res.ok) {
+    showToast(data.error || "Görev kopyalanamadı.");
+    return;
+  }
+  showToast(`Kopyalandı: ${data.id}`);
+  setTimeout(() => window.location.reload(), 400);
+}
