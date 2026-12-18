@@ -1,3 +1,4 @@
+import math  # Sprint 2 kasitli Ruff F401 tatbikati
 """SprintFlow — Startup Ekip Görev & Proje Takip Mini-SaaS Blueprint'i.
 
 Gerçek AWS DynamoDB (görev & yorum kalıcılığı) ve AWS S3 (ek dosyalar & sprint
