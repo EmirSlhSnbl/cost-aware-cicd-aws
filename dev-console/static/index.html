@@ -1,0 +1,702 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FinOps Guard · Geliştirici Canlı CI/CD Kokpiti</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --panel: #111827;
+      --panel-2: #172033;
+      --border: #1f2d47;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --blue: #3b82f6;
+      --indigo: #6366f1;
+      --green: #10b981;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --radius: 12px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    a { color: #93c5fd; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code {
+      background: #0f172a;
+      border: 1px solid #263552;
+      color: #e2e8f0;
+      padding: 1px 6px;
+      border-radius: 6px;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 0.84em;
+    }
+
+    /* Top Bar */
+    .topbar {
+      background: #0f172a;
+      border-bottom: 1px solid var(--border);
+      padding: 0.7rem 1.2rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.9rem;
+      flex-wrap: wrap;
+      position: sticky;
+      top: 0;
+      z-index: 40;
+    }
+    .brand { display: flex; align-items: center; gap: 0.65rem; }
+    .brand-icon {
+      width: 34px; height: 34px; border-radius: 9px;
+      background: linear-gradient(135deg, #4f46e5, #06b6d4);
+      display: grid; place-items: center; font-weight: 800; font-size: 0.9rem;
+    }
+    .brand h1 { margin: 0; font-size: 1rem; line-height: 1.15; }
+    .brand small { color: var(--muted); font-size: 0.75rem; display: block; }
+
+    .top-controls { display: flex; align-items: center; gap: 0.55rem; flex-wrap: wrap; }
+    .repo-form { display: flex; gap: 0.35rem; align-items: center; }
+    .repo-form input {
+      background: var(--panel-2); color: var(--text);
+      border: 1px solid var(--border); border-radius: 8px;
+      padding: 0.38rem 0.65rem; font-size: 0.82rem; width: 250px;
+    }
+    .pill {
+      display: inline-flex; align-items: center; gap: 0.4rem;
+      font-size: 0.76rem; font-weight: 600;
+      padding: 0.32rem 0.7rem; border-radius: 999px;
+      background: var(--panel-2); border: 1px solid var(--border); color: #cbd5e1;
+    }
+    .pill.live { border-color: rgba(16, 185, 129, 0.4); color: #6ee7b7; background: rgba(16, 185, 129, 0.12); }
+    .pill.warn { border-color: rgba(245, 158, 11, 0.4); color: #fcd34d; background: rgba(245, 158, 11, 0.12); }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
+    .dot.pulse { animation: pulse 1.5s infinite; }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(1.3); }
+    }
+
+    .btn {
+      border: 1px solid var(--border); background: var(--panel-2); color: var(--text);
+      border-radius: 8px; padding: 0.4rem 0.75rem; font-size: 0.8rem; font-weight: 600;
+      cursor: pointer; transition: background 0.15s ease;
+    }
+    .btn:hover { background: #22304b; }
+    .btn-primary { background: var(--indigo); border-color: var(--indigo); color: #fff; }
+    .btn-primary:hover { background: #4f46e5; }
+    .btn-active { background: rgba(16, 185, 129, 0.16); border-color: rgba(16, 185, 129, 0.45); color: #6ee7b7; }
+
+    /* 3-Column Cockpit Grid */
+    .layout {
+      display: grid;
+      grid-template-columns: 280px minmax(0, 1fr) 310px;
+      gap: 1rem;
+      padding: 1rem 1.2rem 2rem;
+      flex: 1;
+      align-items: start;
+    }
+    @media (max-width: 1180px) { .layout { grid-template-columns: 250px minmax(0, 1fr); } .feed-col { grid-column: 1 / -1; } }
+    @media (max-width: 800px) { .layout { grid-template-columns: 1fr; } }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 0.9rem;
+    }
+    .panel-head {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 0.75rem; gap: 0.5rem;
+    }
+    .panel-head h2 {
+      margin: 0; font-size: 0.85rem; text-transform: uppercase;
+      letter-spacing: 0.05em; color: var(--muted);
+    }
+
+    /* Runs list */
+    .run-list { display: flex; flex-direction: column; gap: 0.5rem; max-height: 78vh; overflow-y: auto; }
+    .run-item {
+      text-align: left; width: 100%; cursor: pointer;
+      background: var(--panel-2); border: 1px solid var(--border);
+      border-radius: 10px; padding: 0.65rem 0.75rem; color: var(--text);
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .run-item:hover { border-color: #3b5582; }
+    .run-item.selected { border-color: var(--indigo); background: rgba(99, 102, 241, 0.14); }
+    .run-top { display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; margin-bottom: 0.25rem; }
+    .run-name { font-size: 0.74rem; font-weight: 700; color: #93c5fd; }
+    .run-title { font-size: 0.84rem; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .run-meta { font-size: 0.72rem; color: var(--muted); margin-top: 0.25rem; display: flex; justify-content: space-between; gap: 0.4rem; }
+
+    /* Status Badges */
+    .badge {
+      font-size: 0.68rem; font-weight: 700; padding: 0.12rem 0.5rem;
+      border-radius: 999px; text-transform: uppercase; letter-spacing: 0.03em; white-space: nowrap;
+    }
+    .st-success { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.4); }
+    .st-failure { background: rgba(239, 68, 68, 0.18); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.45); }
+    .st-running { background: rgba(59, 130, 246, 0.2); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.5); }
+    .st-queued  { background: rgba(245, 158, 11, 0.16); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.4); }
+    .st-skipped { background: rgba(148, 163, 184, 0.12); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.25); }
+
+    /* Center Workspace */
+    .center-col { display: flex; flex-direction: column; gap: 0.95rem; }
+
+    .error-banner {
+      background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(239, 68, 68, 0.45);
+      color: #fecaca; padding: 0.7rem 0.9rem; border-radius: 10px; font-size: 0.85rem;
+    }
+
+    .run-hero {
+      background: linear-gradient(135deg, #131e36, #111827);
+      border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem 1.15rem;
+    }
+    .hero-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.8rem; flex-wrap: wrap; }
+    .hero-top h2 { margin: 0.25rem 0; font-size: 1.2rem; }
+    .hero-sub { font-size: 0.82rem; color: var(--muted); display: flex; gap: 0.85rem; flex-wrap: wrap; }
+
+    /* Now Running Live Banner */
+    .now-running {
+      background: linear-gradient(135deg, rgba(59, 130, 246, 0.18), rgba(99, 102, 241, 0.16));
+      border: 1px solid rgba(99, 102, 241, 0.55);
+      border-radius: var(--radius);
+      padding: 0.95rem 1.1rem;
+      display: flex; gap: 0.9rem; align-items: flex-start;
+    }
+    .spinner {
+      width: 22px; height: 22px; border-radius: 50%; flex-shrink: 0; margin-top: 2px;
+      border: 3px solid rgba(147, 197, 253, 0.25); border-top-color: #60a5fa;
+      animation: spin 0.9s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .now-running h3 { margin: 0; font-size: 0.98rem; color: #dbeafe; }
+    .now-running p { margin: 0.25rem 0 0; font-size: 0.88rem; color: #e2e8f0; }
+    .now-running small { display: block; margin-top: 0.25rem; color: #93c5fd; font-size: 0.78rem; }
+
+    /* Diagnosis Center */
+    .diag-card {
+      background: linear-gradient(180deg, rgba(127, 29, 29, 0.28), rgba(17, 24, 39, 0.95));
+      border: 1px solid rgba(239, 68, 68, 0.55);
+      border-radius: var(--radius);
+      padding: 1rem 1.15rem;
+    }
+    .diag-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.65rem; }
+    .diag-head h3 { margin: 0; font-size: 1rem; color: #fecaca; }
+    .diag-block { margin-top: 0.7rem; }
+    .diag-label { font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.05em; color: #fca5a5; font-weight: 700; margin-bottom: 0.25rem; }
+    .diag-cause { font-size: 0.9rem; color: #f8fafc; margin: 0; }
+    .fix-list { margin: 0.3rem 0 0; padding-left: 1.2rem; font-size: 0.86rem; color: #e2e8f0; }
+    .fix-list li { margin-bottom: 0.3rem; }
+    .cmd-row {
+      display: flex; justify-content: space-between; align-items: center; gap: 0.5rem;
+      background: #090e1a; border: 1px solid #2b3c5e; border-radius: 8px;
+      padding: 0.45rem 0.65rem; margin-top: 0.35rem; font-family: ui-monospace, Consolas, monospace; font-size: 0.8rem;
+    }
+    .log-box {
+      background: #070b14; border: 1px solid #29354d; border-radius: 8px;
+      padding: 0.65rem; margin-top: 0.35rem; font-family: ui-monospace, Consolas, monospace;
+      font-size: 0.76rem; color: #fca5a5; max-height: 210px; overflow: auto; white-space: pre-wrap;
+    }
+    .md-box {
+      background: #0b1324; border: 1px solid #253454; border-radius: 8px;
+      padding: 0.75rem; font-size: 0.82rem; color: #cbd5e1; white-space: pre-wrap; max-height: 260px; overflow: auto;
+    }
+
+    /* Stage Cards */
+    .stage-grid { display: flex; flex-direction: column; gap: 0.75rem; }
+    .stage-card {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: var(--radius); overflow: hidden;
+    }
+    .stage-card.border-running { border-color: rgba(59, 130, 246, 0.65); }
+    .stage-card.border-failure { border-color: rgba(239, 68, 68, 0.65); }
+    .stage-card.border-success { border-color: rgba(16, 185, 129, 0.35); }
+
+    .stage-head {
+      padding: 0.8rem 1rem; display: flex; justify-content: space-between; align-items: flex-start;
+      gap: 0.75rem; cursor: pointer; background: rgba(255, 255, 255, 0.015);
+    }
+    .stage-head:hover { background: rgba(255, 255, 255, 0.035); }
+    .stage-title { font-size: 0.94rem; font-weight: 700; margin: 0; }
+    .stage-purpose { font-size: 0.8rem; color: var(--muted); margin: 0.2rem 0 0; }
+    .stage-right { display: flex; align-items: center; gap: 0.5rem; flex-shrink: 0; }
+
+    .step-list { border-top: 1px solid var(--border); padding: 0.45rem 0.85rem 0.75rem; display: flex; flex-direction: column; gap: 0.45rem; }
+    .step-row {
+      display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 0.6rem;
+      align-items: start; padding: 0.45rem 0.55rem; border-radius: 8px;
+      background: rgba(15, 23, 42, 0.55); border: 1px solid transparent;
+    }
+    .step-row.step-running { background: rgba(59, 130, 246, 0.14); border-color: rgba(59, 130, 246, 0.4); }
+    .step-row.step-failure { background: rgba(239, 68, 68, 0.14); border-color: rgba(239, 68, 68, 0.45); }
+    .step-icon { font-size: 0.95rem; text-align: center; line-height: 1.4; }
+    .step-name { font-size: 0.84rem; font-weight: 600; color: #f1f5f9; }
+    .step-desc { font-size: 0.77rem; color: var(--muted); margin-top: 0.1rem; }
+    .step-row.step-running .step-desc { color: #bfdbfe; font-weight: 500; }
+    .step-dur { font-size: 0.74rem; color: var(--muted); font-family: ui-monospace, Consolas, monospace; }
+
+    /* Right Live Notification Feed */
+    .feed-list { display: flex; flex-direction: column; gap: 0.55rem; max-height: 78vh; overflow-y: auto; }
+    .ev-item {
+      background: var(--panel-2); border: 1px solid var(--border);
+      border-left: 3px solid var(--blue); border-radius: 9px; padding: 0.6rem 0.7rem;
+    }
+    .ev-item.ev-success { border-left-color: var(--green); }
+    .ev-item.ev-error { border-left-color: var(--red); background: rgba(239, 68, 68, 0.08); }
+    .ev-top { display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; }
+    .ev-title { font-size: 0.8rem; font-weight: 700; }
+    .ev-time { font-size: 0.7rem; color: var(--muted); font-family: ui-monospace, Consolas, monospace; }
+    .ev-msg { font-size: 0.78rem; color: #cbd5e1; margin-top: 0.2rem; }
+
+    /* Toast Stack */
+    .toast-stack {
+      position: fixed; right: 1rem; bottom: 1rem; z-index: 90;
+      display: flex; flex-direction: column; gap: 0.5rem; max-width: 380px;
+    }
+    .toast {
+      background: #0f172a; border: 1px solid #334155; border-left: 4px solid var(--blue);
+      color: var(--text); border-radius: 10px; padding: 0.7rem 0.9rem;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45); animation: slideIn 0.2s ease;
+    }
+    .toast.t-success { border-left-color: var(--green); }
+    .toast.t-error { border-left-color: var(--red); background: #220d12; }
+    .toast strong { display: block; font-size: 0.84rem; }
+    .toast span { display: block; font-size: 0.78rem; color: #cbd5e1; margin-top: 0.15rem; }
+    @keyframes slideIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon">FG</div>
+      <div>
+        <h1>FinOps Guard · Geliştirici Canlı CI/CD Kokpiti</h1>
+        <small>Yerel Anlık İzleyici (localhost) · PR Başlangıcından Dağıtıma Tüm Aşamalar &amp; Hata Teşhisi</small>
+      </div>
+    </div>
+    <div class="top-controls">
+      <form class="repo-form" onsubmit="changeRepo(event)">
+        <input id="repo-input" type="text" value="EmirSlhSnbl/cost-aware-cicd-aws" aria-label="GitHub Repo">
+        <button class="btn" type="submit">Bağlan</button>
+      </form>
+      <span id="conn-pill" class="pill live"><span class="dot pulse"></span> CANLI</span>
+      <span id="quota-pill" class="pill">API: -</span>
+      <button id="follow-btn" class="btn btn-active" type="button" onclick="enableFollow()">Oto-Takip: Açık</button>
+      <button id="notif-btn" class="btn" type="button" onclick="enableDesktopNotifications()">Masaüstü Bildirimi</button>
+      <button class="btn btn-primary" type="button" onclick="manualRefresh()">Şimdi Yenile</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- Sol Sütun: PR & Workflow Akışları -->
+    <aside class="panel">
+      <div class="panel-head">
+        <h2>Son PR &amp; Akışlar</h2>
+        <span id="sync-time" style="font-size:0.72rem;color:var(--muted)">--:--:--</span>
+      </div>
+      <div id="run-list" class="run-list">Yükleniyor…</div>
+    </aside>
+
+    <!-- Orta Sütun: Canlı Aşamalar, Adım Açıklamaları ve Hata Teşhis Merkezi -->
+    <section id="center-col" class="center-col">
+      <div class="panel">GitHub Actions verisi bekleniyor…</div>
+    </section>
+
+    <!-- Sağ Sütun: Canlı Bildirim Akışı -->
+    <aside class="panel feed-col">
+      <div class="panel-head">
+        <h2>Canlı Bildirim Akışı</h2>
+        <span id="ev-count" class="badge st-running">0</span>
+      </div>
+      <div id="feed-list" class="feed-list">
+        <div class="ev-item"><div class="ev-msg">Henüz yeni olay yok. Bir PR açtığınızda tüm adımlar anlık buraya düşecek.</div></div>
+      </div>
+    </aside>
+  </main>
+
+  <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+
+  <script>
+    let currentState = null;
+    const expandedJobs = new Set();
+
+    function esc(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function statusClass(status, conclusion) {
+      if (status === "in_progress") return "st-running";
+      if (status === "queued" || status === "waiting") return "st-queued";
+      if (conclusion === "success") return "st-success";
+      if (conclusion === "failure" || conclusion === "timed_out") return "st-failure";
+      return "st-skipped";
+    }
+
+    function statusLabel(status, conclusion) {
+      if (status === "in_progress") return "ÇALIŞIYOR";
+      if (status === "queued" || status === "waiting") return "SIRADA";
+      if (conclusion === "success") return "GEÇTİ";
+      if (conclusion === "failure") return "HATA";
+      if (conclusion === "cancelled") return "İPTAL";
+      if (conclusion === "skipped") return "ATLANDI";
+      return status || "-";
+    }
+
+    function stepIcon(status, conclusion) {
+      if (status === "in_progress") return "🔄";
+      if (status === "queued") return "⏳";
+      if (conclusion === "success") return "✅";
+      if (conclusion === "failure") return "❌";
+      if (conclusion === "skipped") return "⏭️";
+      return "•";
+    }
+
+    function pushToast(ev) {
+      const stack = document.getElementById("toast-stack");
+      const el = document.createElement("div");
+      el.className = "toast " + (ev.severity === "error" ? "t-error" : ev.severity === "success" ? "t-success" : "");
+      el.innerHTML = `<strong>${esc(ev.title)}</strong><span>${esc(ev.message)}</span>`;
+      stack.prepend(el);
+      setTimeout(() => el.remove(), ev.severity === "error" ? 9000 : 5000);
+
+      if ("Notification" in window && Notification.permission === "granted") {
+        try {
+          new Notification(`FinOps Guard · ${ev.title}`, { body: ev.message });
+        } catch (_) {}
+      }
+    }
+
+    function enableDesktopNotifications() {
+      if (!("Notification" in window)) {
+        pushToast({ severity: "info", title: "Desteklenmiyor", message: "Tarayıcı masaüstü bildirimini desteklemiyor." });
+        return;
+      }
+      Notification.requestPermission().then((perm) => {
+        const btn = document.getElementById("notif-btn");
+        if (perm === "granted") {
+          btn.classList.add("btn-active");
+          btn.textContent = "Masaüstü Bildirimi: Açık";
+          pushToast({ severity: "success", title: "Bildirimler Açıldı", message: "PR aşama geçişleri ve hatalar Windows bildirimiyle gelecek." });
+        }
+      });
+    }
+
+    function copyText(text) {
+      navigator.clipboard.writeText(text).then(() => {
+        pushToast({ severity: "success", title: "Kopyalandı", message: text });
+      });
+    }
+
+    function toggleJob(jobId) {
+      if (expandedJobs.has(jobId)) expandedJobs.delete(jobId);
+      else expandedJobs.add(jobId);
+      if (currentState) renderCenter(currentState);
+    }
+
+    function renderTopbar(state) {
+      const repoInput = document.getElementById("repo-input");
+      if (document.activeElement !== repoInput) repoInput.value = state.repo;
+
+      const rl = state.rate_limit || {};
+      const qPill = document.getElementById("quota-pill");
+      const rem = rl.remaining !== null && rl.remaining !== undefined ? rl.remaining : "?";
+      const lim = rl.limit || 60;
+      const modeText = rl.has_token ? "Token + Ham Log" : "Public Mod";
+      qPill.textContent = `API: ${rem}/${lim} · ${modeText} (${state.poll_interval}s)`;
+      qPill.className = "pill" + (rl.remaining !== null && rl.remaining < 10 ? " warn" : "");
+
+      const followBtn = document.getElementById("follow-btn");
+      followBtn.textContent = state.auto_follow_active ? "Oto-Takip: Açık" : "Oto-Takip: Kapalı";
+      followBtn.className = "btn" + (state.auto_follow_active ? " btn-active" : "");
+
+      document.getElementById("sync-time").textContent = state.last_sync ? `Son: ${state.last_sync}` : "";
+    }
+
+    function renderRuns(state) {
+      const box = document.getElementById("run-list");
+      const runs = state.runs || [];
+      if (!runs.length) {
+        box.innerHTML = `<div style="color:var(--muted);font-size:0.84rem">Henüz workflow kaydı bulunamadı.</div>`;
+        return;
+      }
+      box.innerHTML = runs.map((r) => {
+        const sel = r.id === state.selected_run_id ? " selected" : "";
+        const prTag = r.pr_number ? `PR #${r.pr_number} · ` : "";
+        return `
+          <button type="button" class="run-item${sel}" onclick="selectRun(${r.id})">
+            <div class="run-top">
+              <span class="run-name">${esc(prTag + r.name)}</span>
+              <span class="badge ${statusClass(r.status, r.conclusion)}">${statusLabel(r.status, r.conclusion)}</span>
+            </div>
+            <div class="run-title">${esc(r.display_title)}</div>
+            <div class="run-meta">
+              <span>${esc(r.branch)} (${esc(r.sha)})</span>
+              <span>#${esc(r.run_number || "")}</span>
+            </div>
+          </button>
+        `;
+      }).join("");
+    }
+
+    function renderCenter(state) {
+      const col = document.getElementById("center-col");
+      const parts = [];
+
+      if (state.last_error) {
+        parts.push(`<div class="error-banner"><strong>GitHub API Uyarısı:</strong> ${esc(state.last_error)}</div>`);
+      }
+
+      const detail = state.detail;
+      if (!detail || !detail.run) {
+        parts.push(`<div class="panel">İzlenecek bir PR veya workflow seçin.</div>`);
+        col.innerHTML = parts.join("");
+        return;
+      }
+
+      const r = detail.run;
+      const prLabel = r.pr_number ? `PR #${r.pr_number} · ` : "";
+      parts.push(`
+        <div class="run-hero">
+          <div class="hero-top">
+            <div>
+              <span class="badge ${statusClass(r.status, r.conclusion)}">${statusLabel(r.status, r.conclusion)}</span>
+              <h2>${esc(prLabel + r.display_title)}</h2>
+              <div class="hero-sub">
+                <span>Akış: <strong>${esc(r.name)}</strong></span>
+                <span>Dal: <code>${esc(r.branch)}</code></span>
+                <span>Commit: <code>${esc(r.sha)}</code></span>
+                <span>Geliştirici: <strong>${esc(r.actor)}</strong></span>
+              </div>
+            </div>
+            <a class="btn" href="${esc(r.html_url)}" target="_blank" rel="noopener">GitHub'da Aç ↗</a>
+          </div>
+        </div>
+      `);
+
+      // Anlık Çalışan Aşama Şeridi
+      if (detail.current_activity) {
+        const act = detail.current_activity;
+        parts.push(`
+          <div class="now-running">
+            <div class="spinner"></div>
+            <div>
+              <h3>Şu An Çalışıyor: ${esc(act.job_title)} → ${esc(act.step_name)}</h3>
+              <p>${esc(act.doing)}</p>
+              <small>Neden çalışıyor? ${esc(act.purpose)}</small>
+            </div>
+          </div>
+        `);
+      }
+
+      // Hata Teşhis & Çözüm Merkezi
+      const diagnoses = detail.diagnoses || [];
+      if (diagnoses.length) {
+        for (const d of diagnoses) {
+          const cmdsHtml = (d.commands || []).map((c) => `
+            <div class="cmd-row">
+              <span>${esc(c)}</span>
+              <button class="btn" type="button" onclick='copyText(${JSON.stringify(c)})'>Kopyala</button>
+            </div>
+          `).join("");
+
+          const logHtml = (d.log_lines && d.log_lines.length)
+            ? `<div class="diag-block"><div class="diag-label">Yakalanan Hata Satırları (Ham Log)</div><div class="log-box">${esc(d.log_lines.join("\n"))}</div></div>`
+            : `<div class="diag-block"><small style="color:var(--muted)">İpucu: <code>dev-console/.env</code> içine bir <code>GITHUB_TOKEN</code> eklerseniz GitHub'dan ham hata log satırları da otomatik buraya çekilir.</small></div>`;
+
+          parts.push(`
+            <div class="diag-card">
+              <div class="diag-head">
+                <h3>🚨 Hata Teşhis &amp; Çözüm: ${esc(d.job_name)} → ${esc(d.step_name)}</h3>
+                <span class="badge st-failure">${esc(d.tag)}</span>
+              </div>
+              <div class="diag-block">
+                <div class="diag-label">Hatanın Sebebi</div>
+                <p class="diag-cause">${esc(d.root_cause)}</p>
+              </div>
+              <div class="diag-block">
+                <div class="diag-label">Nasıl Düzeltilir?</div>
+                <ol class="fix-list">${(d.fixes || []).map((f) => `<li>${esc(f)}</li>`).join("")}</ol>
+                ${cmdsHtml}
+              </div>
+              ${logHtml}
+              ${d.html_url ? `<div class="diag-block"><a href="${esc(d.html_url)}" target="_blank" rel="noopener">GitHub'da Tam Adım Logunu Gör ↗</a></div>` : ""}
+            </div>
+          `);
+        }
+      }
+
+      // Aşama Kartları (Jobs + Steps)
+      const jobs = detail.jobs || [];
+      const stageCards = jobs.map((j) => {
+        const autoOpen = j.status === "in_progress" || j.conclusion === "failure" || jobs.length <= 2;
+        const isOpen = expandedJobs.has(j.id) ? !autoOpen : autoOpen;
+        const borderCls = j.status === "in_progress" ? " border-running"
+          : j.conclusion === "failure" ? " border-failure"
+          : j.conclusion === "success" ? " border-success" : "";
+        const durTxt = j.duration_sec !== null && j.duration_sec !== undefined ? `${j.duration_sec}s` : "";
+
+        const stepsHtml = isOpen ? `
+          <div class="step-list">
+            ${(j.steps || []).map((s) => {
+              const sCls = s.status === "in_progress" ? " step-running" : s.conclusion === "failure" ? " step-failure" : "";
+              const desc = s.status === "in_progress" ? s.doing : s.purpose;
+              const sDur = s.duration_sec !== null && s.duration_sec !== undefined ? `${s.duration_sec}s` : "";
+              return `
+                <div class="step-row${sCls}">
+                  <div class="step-icon">${stepIcon(s.status, s.conclusion)}</div>
+                  <div>
+                    <div class="step-name">${esc(s.name)}</div>
+                    <div class="step-desc">${esc(desc)}</div>
+                  </div>
+                  <div class="step-dur">${esc(sDur)}</div>
+                </div>
+              `;
+            }).join("")}
+          </div>
+        ` : "";
+
+        return `
+          <div class="stage-card${borderCls}">
+            <div class="stage-head" onclick="toggleJob(${j.id})">
+              <div>
+                <h3 class="stage-title">${esc(j.title)}</h3>
+                <p class="stage-purpose">${esc(j.purpose)}</p>
+              </div>
+              <div class="stage-right">
+                ${durTxt ? `<span class="step-dur">${esc(durTxt)}</span>` : ""}
+                <span class="badge ${statusClass(j.status, j.conclusion)}">${statusLabel(j.status, j.conclusion)}</span>
+                <span style="color:var(--muted);font-size:0.8rem">${isOpen ? "▾" : "▸"}</span>
+              </div>
+            </div>
+            ${stepsHtml}
+          </div>
+        `;
+      }).join("");
+
+      parts.push(`<div class="stage-grid">${stageCards || '<div class="panel">Aşamalar hazırlanıyor…</div>'}</div>`);
+
+      // PR AI Danışman & Maliyet Özeti
+      if (detail.advisor_md) {
+        parts.push(`
+          <div class="panel">
+            <div class="panel-head"><h2>🤖 AI FinOps &amp; PR Danışmanı Yorumu</h2></div>
+            <div class="md-box">${esc(detail.advisor_md)}</div>
+          </div>
+        `);
+      }
+      if (detail.cost_md) {
+        parts.push(`
+          <div class="panel">
+            <div class="panel-head"><h2>💰 FinOps Guard Maliyet &amp; P90 Özeti</h2></div>
+            <div class="md-box">${esc(detail.cost_md)}</div>
+          </div>
+        `);
+      }
+
+      col.innerHTML = parts.join("");
+    }
+
+    function renderFeed(state) {
+      const box = document.getElementById("feed-list");
+      const events = state.events || [];
+      document.getElementById("ev-count").textContent = String(events.length);
+      if (!events.length) {
+        box.innerHTML = `<div class="ev-item"><div class="ev-msg">PR veya dağıtım tetiklendiğinde her adımın canlı bildirimi burada görünecek.</div></div>`;
+        return;
+      }
+      box.innerHTML = events.map((ev) => {
+        const cls = ev.severity === "error" ? " ev-error" : ev.severity === "success" ? " ev-success" : "";
+        return `
+          <div class="ev-item${cls}">
+            <div class="ev-top">
+              <span class="ev-title">${esc(ev.title)}</span>
+              <span class="ev-time">${esc(ev.time)}</span>
+            </div>
+            <div class="ev-msg">${esc(ev.message)}</div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function renderAll(state) {
+      currentState = state;
+      renderTopbar(state);
+      renderRuns(state);
+      renderCenter(state);
+      renderFeed(state);
+    }
+
+    async function manualRefresh() {
+      const res = await fetch("/api/refresh", { method: "POST" });
+      if (res.ok) renderAll(await res.json());
+    }
+
+    async function selectRun(runId) {
+      const res = await fetch("/api/select", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ run_id: runId }),
+      });
+      if (res.ok) renderAll(await res.json());
+    }
+
+    async function enableFollow() {
+      const res = await fetch("/api/follow", { method: "POST" });
+      if (res.ok) renderAll(await res.json());
+    }
+
+    async function changeRepo(event) {
+      event.preventDefault();
+      const repo = document.getElementById("repo-input").value.trim();
+      const res = await fetch("/api/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ repo }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        pushToast({ severity: "error", title: "Geçersiz Repo", message: data.error || "Hata" });
+        return;
+      }
+      renderAll(data);
+    }
+
+    function connectStream() {
+      const pill = document.getElementById("conn-pill");
+      const es = new EventSource("/api/stream");
+      es.addEventListener("open", () => {
+        pill.className = "pill live";
+        pill.innerHTML = '<span class="dot pulse"></span> CANLI';
+      });
+      es.addEventListener("state", (e) => {
+        renderAll(JSON.parse(e.data));
+      });
+      es.addEventListener("notification", (e) => {
+        pushToast(JSON.parse(e.data));
+      });
+      es.addEventListener("error", () => {
+        pill.className = "pill warn";
+        pill.innerHTML = '<span class="dot"></span> YENİDEN BAĞLANIYOR';
+      });
+    }
+
+    connectStream();
+  </script>
+</body>
+</html>
