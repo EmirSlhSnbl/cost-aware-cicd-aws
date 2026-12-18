@@ -408,3 +408,21 @@ input:focus, select:focus, textarea:focus {
   color: var(--muted);
 }
 .footer-links { display: flex; gap: 1rem; flex-wrap: wrap; }
+
+.progress-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 1.1rem;
+}
+.proj-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.75rem 0.9rem;
+  box-shadow: var(--shadow);
+}
+.proj-top { display: flex; justify-content: space-between; font-size: 0.84rem; margin-bottom: 0.4rem; }
+.proj-bar { height: 7px; background: #e2e8f0; border-radius: 999px; overflow: hidden; margin-bottom: 0.35rem; }
+.proj-fill { height: 100%; background: linear-gradient(90deg, #4f46e5, #10b981); border-radius: 999px; }
+.proj-card small { color: var(--muted); font-size: 0.76rem; }

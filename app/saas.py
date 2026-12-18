@@ -125,6 +125,7 @@ def _compute_stats(
     by_status = {k: 0 for k, _ in STATUS_META}
     by_priority = {k: 0 for k, _ in PRIORITY_META}
     by_project: dict[str, int] = {}
+    proj_acc: dict[str, dict[str, int]] = {}
     for t in tasks:
         st = t.get("status", "todo")
         pr = t.get("priority", "medium")
@@ -134,6 +135,22 @@ def _compute_stats(
         if pr in by_priority:
             by_priority[pr] += 1
         by_project[proj] = by_project.get(proj, 0) + 1
+        acc = proj_acc.setdefault(proj, {"total": 0, "done": 0, "urgent": 0})
+        acc["total"] += 1
+        if st == "done":
+            acc["done"] += 1
+        if pr == "urgent":
+            acc["urgent"] += 1
+    project_progress = [
+        {
+            "project": name,
+            "total": acc["total"],
+            "done": acc["done"],
+            "urgent": acc["urgent"],
+            "percent": round((acc["done"] / acc["total"] * 100), 1) if acc["total"] else 0.0,
+        }
+        for name, acc in sorted(proj_acc.items())
+    ]
     total = len(tasks)
     done = by_status["done"]
     completion = round((done / total * 100), 1) if total else 0.0
@@ -147,6 +164,7 @@ def _compute_stats(
         "by_status": by_status,
         "by_priority": by_priority,
         "by_project": by_project,
+        "project_progress": project_progress,
         "backend": backend_info(),
     }
 
