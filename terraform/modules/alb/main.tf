@@ -1,6 +1,6 @@
 resource "aws_security_group" "alb" {
   name        = "${var.name}-alb"
-  description = "Yuk dengeleyici: izinli CIDR'lardan 80"
+  description = "Yuk dengeleyici: izinli CIDR bloklarindan HTTP 80"
   vpc_id      = var.vpc_id
 }
 
@@ -26,7 +26,7 @@ resource "aws_vpc_security_group_egress_rule" "alb_to_app" {
 # Uygulama grubu, ALB'den gelen trafige izin versin
 resource "aws_vpc_security_group_ingress_rule" "app_from_alb" {
   security_group_id            = var.app_security_group_id
-  description                  = "ALB'den uygulama portu"
+  description                  = "ALB uzerinden uygulama portu"
   referenced_security_group_id = aws_security_group.alb.id
   from_port                    = var.app_port
   to_port                      = var.app_port
