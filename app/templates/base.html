@@ -3,46 +3,60 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Kitap Durağı · Teknik Yayınlar{% endblock %}</title>
-  <link rel="stylesheet" href="{{ url_for('shop.static', filename='style.css') }}">
+  <title>{% block title %}SprintFlow · Ekip Görev &amp; Proje Yönetimi{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('saas.static', filename='style.css') }}">
 </head>
 <body>
-  <div class="promo-strip">
-    500 ₺ üzeri tüm siparişlerde <strong>ücretsiz kargo</strong> · Açılış kodu: <strong>FINOPS10</strong> (%10 indirim)
-  </div>
   <header class="site-header">
     <div class="header-inner">
       <a class="brand" href="/">
-        <span class="brand-mark">KD</span>
-        <span>Kitap Durağı</span>
+        <span class="brand-mark">SF</span>
+        <span class="brand-text">
+          <strong>SprintFlow</strong>
+          <small>Startup Workspace</small>
+        </span>
       </a>
-      <form class="header-search" action="/urunler" method="get" role="search">
-        <input type="search" name="q" value="{{ request.args.get('q', '') }}" placeholder="Kitap, yazar veya konu ara…" aria-label="Kitap ara">
-      </form>
+
       <nav class="site-nav" aria-label="Ana menü">
-        <a class="nav-link {% if request.path == '/' %}active{% endif %}" href="/">Ana Sayfa</a>
-        <a class="nav-link {% if request.path.startswith('/urun') %}active{% endif %}" href="/urunler">Ürünler</a>
-        <a class="nav-link {% if request.path == '/hakkinda' %}active{% endif %}" href="/hakkinda">Hakkında</a>
-        <a class="cart-pill" href="/sepet">Sepet <span id="cart-count" class="cart-badge">0</span></a>
+        <a class="nav-link {% if request.path == '/' %}active{% endif %}" href="/">Kanban Panosu</a>
+        <a class="nav-link {% if request.path == '/dosyalar' %}active{% endif %}" href="/dosyalar">S3 Dosyalar &amp; Raporlar</a>
+        <a class="nav-link {% if request.path in ('/mimari', '/hakkinda') %}active{% endif %}" href="/mimari">AWS Mimarisi</a>
       </nav>
+
+      <div class="header-right">
+        {% if cloud.aws_connected %}
+        <span class="cloud-pill live" title="DynamoDB: {{ cloud.dynamodb_table }} | S3: {{ cloud.s3_bucket }}">
+          <span class="dot"></span> AWS Canlı (DynamoDB + S3)
+        </span>
+        {% else %}
+        <span class="cloud-pill local" title="Yerel bellek modu">
+          <span class="dot"></span> Yerel Mod
+        </span>
+        {% endif %}
+      </div>
     </div>
   </header>
 
-  <main>{% block content %}{% endblock %}</main>
+  <main class="container">{% block content %}{% endblock %}</main>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <footer class="site-footer">
     <div class="footer-inner">
-      <div><strong>Kitap Durağı</strong> · FinOps Guard Startup Vitrini · sürüm <code>{{ version }}</code></div>
+      <div>
+        <strong>SprintFlow</strong> · FinOps Guard Canlı Startup Ortamı · sürüm <code>{{ version }}</code>
+        · bölge <code>{{ cloud.region }}</code>
+      </div>
       <div class="footer-links">
-        <a href="/urunler">Katalog</a>
-        <a href="/sepet">Sepet</a>
-        <a href="/hakkinda">Mimari &amp; Hakkında</a>
-        <a href="/api/products">JSON API</a>
+        <a href="/">Pano</a>
+        <a href="/dosyalar">S3 Arşivi</a>
+        <a href="/mimari">Mimari</a>
+        <a href="/api/stats">API İstatistikleri</a>
+        <a href="/health">Sağlık</a>
       </div>
     </div>
   </footer>
-  <script src="{{ url_for('shop.static', filename='cart.js') }}"></script>
+
+  <script src="{{ url_for('saas.static', filename='app.js') }}"></script>
 </body>
 </html>

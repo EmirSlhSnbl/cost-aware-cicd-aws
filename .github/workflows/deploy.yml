@@ -145,25 +145,47 @@ jobs:
         run: |
           CLUSTER=$(terraform -chdir="$TF_DIR" output -raw ecs_cluster_name)
           SERVICE=$(terraform -chdir="$TF_DIR" output -raw ecs_service_name)
+          ALB_DNS=$(terraform -chdir="$TF_DIR" output -json | jq -r '.alb_dns_name.value // empty')
+          TABLE_NAME=$(terraform -chdir="$TF_DIR" output -json | jq -r '.orders_table.value // empty')
+          BUCKET_NAME=$(terraform -chdir="$TF_DIR" output -json | jq -r '.assets_bucket.value // empty')
+          echo "table=${TABLE_NAME}" >> "$GITHUB_OUTPUT"
+          echo "bucket=${BUCKET_NAME}" >> "$GITHUB_OUTPUT"
 
           for attempt in $(seq 1 30); do
-            TASK=$(aws ecs list-tasks --cluster "$CLUSTER" --service-name "$SERVICE" \
-              --desired-status RUNNING --query 'taskArns[0]' --output text)
-            if [ "$TASK" != "None" ] && [ -n "$TASK" ]; then
-              ENI=$(aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$TASK" \
-                --query "tasks[0].attachments[0].details[?name=='networkInterfaceId'].value | [0]" --output text)
-              IP=$(aws ec2 describe-network-interfaces --network-interface-ids "$ENI" \
-                --query 'NetworkInterfaces[0].Association.PublicIp' --output text)
-              if [ "$IP" != "None" ] && [ -n "$IP" ]; then
-                if curl -fsS --max-time 5 "http://$IP:8080/health" >/dev/null; then
-                  SERVED=$(curl -fsS --max-time 5 "http://$IP:8080/version" | jq -r .version)
-                  echo "Service answers on $IP, serving version $SERVED"
-                  if [ "$SERVED" = "$TAG" ]; then
-                    echo "ip=$IP" >> "$GITHUB_OUTPUT"
-                    echo "Smoke test passed."
-                    exit 0
+            if [ -n "$ALB_DNS" ]; then
+              BASE_URL="http://${ALB_DNS}"
+              if curl -fsS --max-time 5 "${BASE_URL}/health" >/dev/null; then
+                SERVED=$(curl -fsS --max-time 5 "${BASE_URL}/version" | jq -r .version)
+                echo "ALB answers on ${BASE_URL}, serving version ${SERVED}"
+                if [ "$SERVED" = "$TAG" ]; then
+                  echo "url=${BASE_URL}" >> "$GITHUB_OUTPUT"
+                  echo "ip=${ALB_DNS}" >> "$GITHUB_OUTPUT"
+                  echo "Smoke test passed via ALB."
+                  exit 0
+                fi
+                echo "Version mismatch via ALB: expected $TAG, got $SERVED (waiting for target switch)."
+              fi
+            else
+              TASK=$(aws ecs list-tasks --cluster "$CLUSTER" --service-name "$SERVICE" \
+                --desired-status RUNNING --query 'taskArns[0]' --output text)
+              if [ "$TASK" != "None" ] && [ -n "$TASK" ]; then
+                ENI=$(aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$TASK" \
+                  --query "tasks[0].attachments[0].details[?name=='networkInterfaceId'].value | [0]" --output text)
+                IP=$(aws ec2 describe-network-interfaces --network-interface-ids "$ENI" \
+                  --query 'NetworkInterfaces[0].Association.PublicIp' --output text)
+                if [ "$IP" != "None" ] && [ -n "$IP" ]; then
+                  BASE_URL="http://${IP}:8080"
+                  if curl -fsS --max-time 5 "${BASE_URL}/health" >/dev/null; then
+                    SERVED=$(curl -fsS --max-time 5 "${BASE_URL}/version" | jq -r .version)
+                    echo "Service answers on $IP, serving version $SERVED"
+                    if [ "$SERVED" = "$TAG" ]; then
+                      echo "url=${BASE_URL}" >> "$GITHUB_OUTPUT"
+                      echo "ip=$IP" >> "$GITHUB_OUTPUT"
+                      echo "Smoke test passed."
+                      exit 0
+                    fi
+                    echo "Version mismatch: expected $TAG, got $SERVED (ECS may have rolled back)."
                   fi
-                  echo "Version mismatch: expected $TAG, got $SERVED (ECS may have rolled back)."
                 fi
               fi
             fi
@@ -177,11 +199,12 @@ jobs:
         if: success() && env.MAIL_USERNAME != ''
         env:
           TAG: ${{ steps.meta.outputs.tag }}
-          IP: ${{ steps.smoke.outputs.ip }}
+          LIVE_URL: ${{ steps.smoke.outputs.url }}
         run: |
           SUBJECT="[FinOps Guard] DEPLOY OK ${TAG}"
           BODY="Deployed ${TAG}
-          http://${IP}:8080/version
+          App: ${LIVE_URL}
+          Version: ${LIVE_URL}/version
           Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           printf 'From: FinOps Guard <%s>\nTo: %s\nSubject: %s\nContent-Type: text/plain; charset=utf-8\n\n%s\n' \
             "$MAIL_USERNAME" "$MAIL_USERNAME" "$SUBJECT" "$BODY" \
@@ -232,19 +255,27 @@ jobs:
         if: always()
         env:
           TAG: ${{ steps.meta.outputs.tag }}
-          IP: ${{ steps.smoke.outputs.ip }}
+          LIVE_URL: ${{ steps.smoke.outputs.url }}
+          TABLE_NAME: ${{ steps.smoke.outputs.table }}
+          BUCKET_NAME: ${{ steps.smoke.outputs.bucket }}
           RESULT: ${{ steps.rollback.outputs.result }}
           JOB_STATUS: ${{ job.status }}
         run: |
           if [ "$JOB_STATUS" = "success" ]; then
+            DETAILS=(
+              --detail "Sürüm: ${TAG}"
+              --detail "Canlı adres: ${LIVE_URL}"
+            )
+            if [ -n "$TABLE_NAME" ] || [ -n "$BUCKET_NAME" ]; then
+              DETAILS+=(--detail "AWS Depolama: DynamoDB=${TABLE_NAME:-kapalı}, S3=${BUCKET_NAME:-kapalı}")
+            fi
+            DETAILS+=(--detail "Sağlık & sürüm duman testi geçti (ECS Fargate + ALB dev)")
             python3 ml/notify_telegram.py \
               --mode event \
               --event-type deploy \
               --status success \
               --repo "$GITHUB_REPOSITORY" \
-              --detail "Sürüm: ${TAG}" \
-              --detail "Canlı adres: http://${IP}:8080" \
-              --detail "Sağlık & sürüm duman testi geçti (ECS Fargate dev)" \
+              "${DETAILS[@]}" \
               --run-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           else
             python3 ml/notify_telegram.py \

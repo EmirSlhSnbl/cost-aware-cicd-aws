@@ -42,7 +42,7 @@ jobs:
         run: |
           mkdir -p /tmp/diag
           set -o pipefail
-          pytest --cov=main --cov=shop --cov=admin --cov-fail-under=90 -q 2>&1 | tee /tmp/diag/app.txt
+          pytest --cov=main --cov=saas --cov=storage --cov=admin --cov-fail-under=90 -q 2>&1 | tee /tmp/diag/app.txt
       - name: Build Docker image
         run: docker build -t finops-app:ci ./app
       - name: Container smoke test
@@ -52,6 +52,7 @@ jobs:
           docker run -d --name smoke -p 8080:8080 finops-app:ci
           for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8080/health && break; sleep 1; done
           curl -fsS http://127.0.0.1:8080/version
+          curl -fsS http://127.0.0.1:8080/api/stats
           curl -fsS "http://127.0.0.1:8080/work?ms=50"
 
       - name: ML data layer (lint and tests)

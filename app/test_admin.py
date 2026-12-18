@@ -38,9 +38,9 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("ADMIN_TOKEN", "s3cret")
     app = Flask(__name__)
     app.register_blueprint(admin.bp)
-    import shop
+    import saas
 
-    app.register_blueprint(shop.bp)
+    app.register_blueprint(saas.bp)
     return app.test_client()
 
 

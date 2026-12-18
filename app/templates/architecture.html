@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}AWS Mimarisi · SprintFlow{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>Canlı Startup AWS Mimarisi</h1>
+    <p class="subtitle">FinOps Guard CI/CD korumaları altında çalışan yalın ve maliyet-farkında AWS üretim yığını.</p>
+  </div>
+</section>
+
+<section class="arch-grid">
+  <div class="card">
+    <h3>1. Application Load Balancer (ALB)</h3>
+    <p>Sabit HTTP giriş noktası, <code>/health</code> uç noktasına 15 saniyelik sağlık taraması ve sıfır kesintili dağıtım desteği.</p>
+    <span class="pill">Port 80 → 8080</span>
+  </div>
+  <div class="card">
+    <h3>2. AWS ECS Fargate</h3>
+    <p>Sunucusuz konteyner çalışma zamanı (0.25 vCPU / 512 MB), otomatik devre kesici (circuit breaker) ve hatalı sürümde anında geri alma.</p>
+    <span class="pill">Sürüm: {{ version }}</span>
+  </div>
+  <div class="card">
+    <h3>3. Amazon DynamoDB (On-Demand)</h3>
+    <p>Görevler, durum geçişleri ve ekip yorumları <code>PAY_PER_REQUEST</code> modunda kalıcı olarak saklanır; PITR ve şifreleme açıktır.</p>
+    <span class="pill">Tablo: {{ cloud.dynamodb_table }}</span>
+  </div>
+  <div class="card">
+    <h3>4. Amazon S3 (AES256 + Sürümleme)</h3>
+    <p>Görev ekleri ve CSV/JSON sprint raporları genel erişime kapalı, en az yetkili ECS Task Role üzerinden şifreli S3 kovasında tutulur.</p>
+    <span class="pill">Kova: {{ cloud.s3_bucket }}</span>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Canlı Telemetri &amp; API Uç Noktaları</h2>
+  <div class="telemetry-row">
+    <div><span>Bölge</span><strong>{{ cloud.region }}</strong></div>
+    <div><span>Görev Deposu</span><strong>{{ cloud.tasks_backend }}</strong></div>
+    <div><span>Dosya Deposu</span><strong>{{ cloud.files_backend }}</strong></div>
+    <div><span>Toplam Görev</span><strong>{{ stats.total_tasks }}</strong></div>
+    <div><span>Toplam Dosya</span><strong>{{ stats.total_files }}</strong></div>
+  </div>
+  <ul class="api-list">
+    <li><code>GET /api/tasks</code> &amp; <code>POST /api/tasks</code> — Görev listeleme, filtreleme ve yeni görev oluşturma</li>
+    <li><code>PATCH /api/tasks/&lt;id&gt;</code> &amp; <code>DELETE /api/tasks/&lt;id&gt;</code> — Durum, öncelik güncelleme ve silme</li>
+    <li><code>POST /api/tasks/&lt;id&gt;/comments</code> — Göreve yorum ekleme</li>
+    <li><code>GET /api/files</code>, <code>POST /api/files</code>, <code>GET /api/files/download/&lt;key&gt;</code> — S3 dosya yönetimi</li>
+    <li><code>POST /api/reports/export</code> — Anlık CSV/JSON sprint raporunu S3'e arşivleme</li>
+    <li><code>GET /health</code>, <code>GET /version</code>, <code>GET /work?ms=50</code> — Sağlık, sürüm ve yük testi uç noktaları</li>
+  </ul>
+</section>
+{% endblock %}
