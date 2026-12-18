@@ -3,7 +3,7 @@
 {% block content %}
 <section class="page-head">
   <div>
-    <h1>Sprint Panosu · Canlı v2.1</h1>
+    <h1>Sprint Panosu · Canlı v2.2</h1>
     <p class="subtitle">Gerçek zamanlı ekip görev takibi, DynamoDB kalıcılığı ve S3 belge yönetimi.</p>
   </div>
   <div class="head-actions">
@@ -33,6 +33,19 @@
     <strong class="kpi-value accent-amber">{{ stats.total_files }}</strong>
     <span class="kpi-meta">Depo: <code>{{ cloud.files_backend }}</code></span>
   </div>
+</section>
+
+<section class="progress-strip">
+  {% for p in stats.project_progress %}
+  <div class="proj-card">
+    <div class="proj-top">
+      <strong>{{ p.project }}</strong>
+      <span>%{{ '%.0f'|format(p.percent) }}</span>
+    </div>
+    <div class="proj-bar"><div class="proj-fill" style="width:{{ p.percent }}%"></div></div>
+    <small>{{ p.done }}/{{ p.total }} tamamlandı{% if p.urgent %} · {{ p.urgent }} acil{% endif %}</small>
+  </div>
+  {% endfor %}
 </section>
 
 <form class="filter-bar" method="get" action="/">
