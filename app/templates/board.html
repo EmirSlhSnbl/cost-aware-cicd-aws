@@ -3,7 +3,7 @@
 {% block content %}
 <section class="page-head">
   <div>
-    <h1>Sprint Panosu · Canlı v2.2</h1>
+    <h1>Sprint Panosu · Canlı v2.3</h1>
     <p class="subtitle">Gerçek zamanlı ekip görev takibi, DynamoDB kalıcılığı ve S3 belge yönetimi.</p>
   </div>
   <div class="head-actions">
@@ -109,6 +109,7 @@
             <option value="{{ sk }}" {% if task.status == sk %}selected{% endif %}>{{ sl }}</option>
             {% endfor %}
           </select>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="cloneTask('{{ task.id }}')" title="Görevi kopyala">Kopyala</button>
           <a class="detail-link" href="/gorev/{{ task.id }}">Detay →</a>
         </div>
       </article>

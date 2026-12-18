@@ -106,6 +106,13 @@ def test_api_task_full_crud_and_comments(client):
     assert c_resp.status_code == 201
     assert len(client.get(f"/api/tasks/{tid}").get_json()["comments"]) == 1
 
+    # Kopyalama (v2.3)
+    assert client.post("/api/tasks/SF-YOK/clone").status_code == 404
+    cl = client.post(f"/api/tasks/{tid}/clone")
+    assert cl.status_code == 201
+    assert cl.get_json()["title"].startswith("[Kopya]")
+    assert cl.get_json()["status"] == "todo"
+
     # Silme
     assert client.delete(f"/api/tasks/{tid}").status_code == 200
     assert client.delete(f"/api/tasks/{tid}").status_code == 404

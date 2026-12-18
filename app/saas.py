@@ -375,6 +375,33 @@ def api_delete_task(task_id: str):
     return jsonify(deleted=True, id=task_id)
 
 
+@bp.post("/api/tasks/<task_id>/clone")
+def api_clone_task(task_id: str):
+    store = get_task_store()
+    original = store.get_task(task_id)
+    if original is None:
+        return jsonify(error="Kopyalanacak görev bulunamadı."), 404
+    now = utc_now_iso()
+    clone_id = new_task_id()
+    cloned = {
+        "pk": f"TASK#{clone_id}",
+        "id": clone_id,
+        "title": f"[Kopya] {original.get('title', '')}"[:140],
+        "description": original.get("description", ""),
+        "project": original.get("project", PROJECTS[0]),
+        "status": "todo",
+        "priority": original.get("priority", "medium"),
+        "assignee": original.get("assignee", TEAM_MEMBERS[0]),
+        "due_date": original.get("due_date", ""),
+        "tags": list(original.get("tags") or []),
+        "comments": [],
+        "created_at": now,
+        "updated_at": now,
+    }
+    saved = store.put_task(cloned)
+    return jsonify(saved), 201
+
+
 @bp.post("/api/tasks/<task_id>/comments")
 def api_add_comment(task_id: str):
     store = get_task_store()
