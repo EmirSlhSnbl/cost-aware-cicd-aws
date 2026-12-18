@@ -100,14 +100,14 @@
     /* 3-Column Cockpit Grid */
     .layout {
       display: grid;
-      grid-template-columns: 280px minmax(0, 1fr) 310px;
-      gap: 1rem;
-      padding: 1rem 1.2rem 2rem;
+      grid-template-columns: 245px minmax(0, 1fr) 280px;
+      gap: 0.9rem;
+      padding: 0.9rem 1rem 2rem;
       flex: 1;
       align-items: start;
     }
-    @media (max-width: 1180px) { .layout { grid-template-columns: 250px minmax(0, 1fr); } .feed-col { grid-column: 1 / -1; } }
-    @media (max-width: 800px) { .layout { grid-template-columns: 1fr; } }
+    @media (max-width: 1100px) { .layout { grid-template-columns: 230px minmax(0, 1fr); } .feed-col { grid-column: 1 / -1; } }
+    @media (max-width: 780px) { .layout { grid-template-columns: 1fr; } }
 
     .panel {
       background: var(--panel);
@@ -212,6 +212,52 @@
       background: #0b1324; border: 1px solid #253454; border-radius: 8px;
       padding: 0.75rem; font-size: 0.82rem; color: #cbd5e1; white-space: pre-wrap; max-height: 260px; overflow: auto;
     }
+
+    /* Side-by-Side 5 Gate Strip */
+    .gate-strip {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 0.55rem;
+    }
+    @media (max-width: 960px) { .gate-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    @media (max-width: 640px) { .gate-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 440px) { .gate-strip { grid-template-columns: 1fr; } }
+
+    .gate-tile {
+      text-align: left;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-top: 3px solid var(--border);
+      border-radius: 11px;
+      padding: 0.7rem 0.75rem;
+      color: var(--text);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+      transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+    }
+    .gate-tile:hover { transform: translateY(-2px); background: var(--panel-2); }
+    .gate-tile.g-running { border-top-color: var(--blue); border-color: rgba(59, 130, 246, 0.55); background: rgba(59, 130, 246, 0.08); }
+    .gate-tile.g-success { border-top-color: var(--green); border-color: rgba(16, 185, 129, 0.4); }
+    .gate-tile.g-failure { border-top-color: var(--red); border-color: rgba(239, 68, 68, 0.6); background: rgba(239, 68, 68, 0.09); }
+    .gate-tile.g-queued  { border-top-color: var(--amber); border-color: rgba(245, 158, 11, 0.35); }
+    .gate-tile-top { display: flex; justify-content: space-between; align-items: center; gap: 0.3rem; }
+    .gate-num { font-size: 0.68rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .gate-name { font-size: 0.84rem; font-weight: 700; line-height: 1.25; }
+    .gate-sub {
+      font-size: 0.73rem; color: var(--muted);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .gate-tile.g-running .gate-sub { color: #93c5fd; font-weight: 600; }
+    .gate-tile.g-failure .gate-sub { color: #fca5a5; font-weight: 600; }
+    .gate-bar { height: 5px; width: 100%; background: #1e293b; border-radius: 999px; overflow: hidden; margin-top: 0.15rem; }
+    .gate-bar-fill { height: 100%; border-radius: 999px; transition: width 0.3s ease; }
+    .gate-bar-fill.fill-running { background: var(--blue); }
+    .gate-bar-fill.fill-success { background: var(--green); }
+    .gate-bar-fill.fill-failure { background: var(--red); }
+    .gate-bar-fill.fill-queued  { background: var(--amber); }
+    .gate-foot { display: flex; justify-content: space-between; font-size: 0.7rem; color: var(--muted); font-family: ui-monospace, Consolas, monospace; }
 
     /* Stage Cards */
     .stage-grid { display: flex; flex-direction: column; gap: 0.75rem; }
@@ -403,6 +449,30 @@
       });
     }
 
+    const JOB_ORDER = ["app", "terraform", "infracost", "security", "notify-telegram"];
+
+    function sortJobs(jobs) {
+      return [...(jobs || [])].sort((a, b) => {
+        const ia = JOB_ORDER.findIndex((k) => (a.name || "").toLowerCase().includes(k));
+        const ib = JOB_ORDER.findIndex((k) => (b.name || "").toLowerCase().includes(k));
+        return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+      });
+    }
+
+    function focusJob(jobId) {
+      // Tıklanan kapıyı aç ve detay kartına kaydır
+      const jobs = sortJobs((currentState && currentState.detail && currentState.detail.jobs) || []);
+      const j = jobs.find((x) => x.id === jobId);
+      if (j) {
+        const autoOpen = j.status === "in_progress" || j.conclusion === "failure" || jobs.length <= 2;
+        const currentlyOpen = expandedJobs.has(jobId) ? !autoOpen : autoOpen;
+        if (!currentlyOpen) expandedJobs.add(jobId);
+        renderCenter(currentState);
+        const el = document.getElementById(`job-card-${jobId}`);
+        if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    }
+
     function toggleJob(jobId) {
       if (expandedJobs.has(jobId)) expandedJobs.delete(jobId);
       else expandedJobs.add(jobId);
@@ -489,6 +559,55 @@
         </div>
       `);
 
+      // 4 Kapı + Telegram Kapısı Yan Yana Özet Şeridi
+      const jobs = sortJobs(detail.jobs || []);
+      if (jobs.length) {
+        const stripStyle = jobs.length < 5
+          ? `style="grid-template-columns: repeat(${Math.max(1, jobs.length)}, minmax(0, 1fr))"`
+          : "";
+        const tilesHtml = jobs.map((j, idx) => {
+          const steps = j.steps || [];
+          const doneSteps = steps.filter((s) => s.status === "completed").length;
+          const pct = steps.length ? Math.round((doneSteps / steps.length) * 100) : (j.status === "completed" ? 100 : 10);
+          const runningStep = steps.find((s) => s.status === "in_progress");
+          const failedStep = steps.find((s) => s.conclusion === "failure");
+
+          let tileCls = "g-queued";
+          let fillCls = "fill-queued";
+          if (j.status === "in_progress") { tileCls = "g-running"; fillCls = "fill-running"; }
+          else if (j.conclusion === "success") { tileCls = "g-success"; fillCls = "fill-success"; }
+          else if (j.conclusion === "failure") { tileCls = "g-failure"; fillCls = "fill-failure"; }
+
+          const subText = failedStep
+            ? `❌ ${failedStep.name}`
+            : runningStep
+              ? `▶ ${runningStep.name}`
+              : j.conclusion === "success"
+                ? "✅ Tüm adımlar geçti"
+                : j.status === "queued"
+                  ? "⏳ Sırada bekliyor"
+                  : j.short;
+          const durTxt = j.duration_sec !== null && j.duration_sec !== undefined ? `${j.duration_sec}s` : "--";
+
+          return `
+            <button type="button" class="gate-tile ${tileCls}" onclick="focusJob(${j.id})" title="${esc(j.purpose)}">
+              <div class="gate-tile-top">
+                <span class="gate-num">Kapı ${idx + 1}</span>
+                <span class="badge ${statusClass(j.status, j.conclusion)}">${statusLabel(j.status, j.conclusion)}</span>
+              </div>
+              <div class="gate-name">${esc(j.short)}</div>
+              <div class="gate-sub">${esc(subText)}</div>
+              <div class="gate-bar"><div class="gate-bar-fill ${fillCls}" style="width:${pct}%"></div></div>
+              <div class="gate-foot">
+                <span>${doneSteps}/${steps.length || 1} adım</span>
+                <span>${esc(durTxt)}</span>
+              </div>
+            </button>
+          `;
+        }).join("");
+        parts.push(`<div class="gate-strip" ${stripStyle}>${tilesHtml}</div>`);
+      }
+
       // Anlık Çalışan Aşama Şeridi
       if (detail.current_activity) {
         const act = detail.current_activity;
@@ -542,7 +661,6 @@
       }
 
       // Aşama Kartları (Jobs + Steps)
-      const jobs = detail.jobs || [];
       const stageCards = jobs.map((j) => {
         const autoOpen = j.status === "in_progress" || j.conclusion === "failure" || jobs.length <= 2;
         const isOpen = expandedJobs.has(j.id) ? !autoOpen : autoOpen;
@@ -572,7 +690,7 @@
         ` : "";
 
         return `
-          <div class="stage-card${borderCls}">
+          <div id="job-card-${j.id}" class="stage-card${borderCls}">
             <div class="stage-head" onclick="toggleJob(${j.id})">
               <div>
                 <h3 class="stage-title">${esc(j.title)}</h3>
