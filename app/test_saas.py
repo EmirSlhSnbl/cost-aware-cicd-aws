@@ -179,5 +179,6 @@ def test_api_report_export_and_stats(client):
 
     stats = client.get("/api/stats").get_json()
     assert stats["total_tasks"] >= 6
+    assert stats["completion_percent"] == 99.9  # kasitli kirik beklenti (Sprint 1 test kapisi tatbikati)
     assert stats["total_files"] >= 3
     assert stats["backend"]["tasks_backend"] == "memory"
