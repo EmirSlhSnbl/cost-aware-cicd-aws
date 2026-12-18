@@ -126,10 +126,12 @@ def _compute_stats(
     by_priority = {k: 0 for k, _ in PRIORITY_META}
     by_project: dict[str, int] = {}
     proj_acc: dict[str, dict[str, int]] = {}
+    team_acc: dict[str, dict[str, int]] = {}
     for t in tasks:
         st = t.get("status", "todo")
         pr = t.get("priority", "medium")
         proj = t.get("project", "Diğer")
+        member = t.get("assignee", "Atanmamış")
         if st in by_status:
             by_status[st] += 1
         if pr in by_priority:
@@ -141,6 +143,13 @@ def _compute_stats(
             acc["done"] += 1
         if pr == "urgent":
             acc["urgent"] += 1
+        tm = team_acc.setdefault(member, {"active": 0, "done": 0, "urgent": 0})
+        if st == "done":
+            tm["done"] += 1
+        else:
+            tm["active"] += 1
+        if pr == "urgent":
+            tm["urgent"] += 1
     project_progress = [
         {
             "project": name,
@@ -165,6 +174,9 @@ def _compute_stats(
         "by_priority": by_priority,
         "by_project": by_project,
         "project_progress": project_progress,
+        "team_workload": [
+            {"member": name, **vals} for name, vals in sorted(team_acc.items())
+        ],
         "backend": backend_info(),
     }
 
