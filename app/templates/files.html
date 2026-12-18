@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}S3 Dosya Deposu · SprintFlow{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>S3 Dosya Deposu &amp; Sprint Raporları</h1>
+    <p class="subtitle">
+      Depo motoru: <code>{{ cloud.files_backend }}</code> ·
+      Kova: <code>{{ cloud.s3_bucket }}</code> ·
+      Azami dosya boyutu: {{ max_upload_kb }} KB
+    </p>
+  </div>
+  <div class="head-actions">
+    <button type="button" class="btn btn-secondary" onclick="exportReport('json')">JSON Rapor Arşivle</button>
+    <button type="button" class="btn btn-primary" onclick="exportReport('csv')">CSV Rapor Arşivle</button>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Genel Dosya Yükle</h2>
+  <form class="upload-box" onsubmit="uploadFile(event, '')">
+    <input type="file" name="file" required>
+    <button type="submit" class="btn btn-primary">S3'e Yükle</button>
+  </form>
+</section>
+
+<section class="two-col">
+  <div class="card">
+    <h2>Arşivlenmiş Sprint Raporları ({{ reports|length }})</h2>
+    {% if reports %}
+    <ul class="file-list">
+      {% for f in reports %}
+      <li>
+        <div>
+          <strong>{{ f.name }}</strong>
+          <small>{{ f.size }} bayt · {{ f.last_modified }}</small>
+        </div>
+        <div class="file-actions">
+          <a class="btn btn-secondary btn-sm" href="/api/files/download/{{ f.key }}">İndir</a>
+          <button type="button" class="btn btn-danger btn-sm" onclick="deleteFile('{{ f.key }}')">Sil</button>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="muted">Henüz arşivlenmiş rapor yok. Yukarıdan CSV veya JSON raporu oluşturabilirsiniz.</p>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2>Görev &amp; Ekip Dosyaları ({{ attachments|length }})</h2>
+    {% if attachments %}
+    <ul class="file-list">
+      {% for f in attachments %}
+      <li>
+        <div>
+          <strong>{{ f.name }}</strong>
+          <small>
+            {% if f.task_id and f.task_id != 'general' %}
+            Görev: <a href="/gorev/{{ f.task_id }}">{{ f.task_id }}</a> ·
+            {% endif %}
+            {{ f.size }} bayt · {{ f.last_modified }}
+          </small>
+        </div>
+        <div class="file-actions">
+          <a class="btn btn-secondary btn-sm" href="/api/files/download/{{ f.key }}">İndir</a>
+          <button type="button" class="btn btn-danger btn-sm" onclick="deleteFile('{{ f.key }}')">Sil</button>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="muted">Henüz yüklenmiş dosya yok.</p>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

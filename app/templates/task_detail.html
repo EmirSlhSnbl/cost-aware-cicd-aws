@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% block title %}{{ task.id }} · {{ task.title }} · SprintFlow{% endblock %}
+{% block content %}
+<div class="breadcrumb"><a href="/">← Kanban Panosuna Dön</a></div>
+
+<section class="detail-layout">
+  <div class="detail-main card">
+    <div class="task-top">
+      <span class="task-id">{{ task.id }}</span>
+      <span class="prio prio-{{ task.priority }}">{{ priority_labels.get(task.priority, task.priority) }}</span>
+    </div>
+    <h1>{{ task.title }}</h1>
+    <p class="detail-desc">{{ task.description or "Açıklama eklenmemiş." }}</p>
+
+    {% if task.tags %}
+    <div class="tag-row">
+      {% for tag in task.tags %}<span class="tag">#{{ tag }}</span>{% endfor %}
+    </div>
+    {% endif %}
+
+    <hr class="divider">
+
+    <h2>Ek Dosyalar (AWS S3)</h2>
+    <form class="upload-box" onsubmit="uploadFile(event, '{{ task.id }}')">
+      <input type="file" name="file" required>
+      <button type="submit" class="btn btn-primary">S3'e Yükle</button>
+    </form>
+    <p class="hint">İzin verilen türler: .txt, .md, .csv, .json, .pdf, .png, .jpg, .log, .yaml (en fazla 1 MB).</p>
+
+    {% if attachments %}
+    <ul class="file-list">
+      {% for f in attachments %}
+      <li>
+        <div>
+          <strong>{{ f.name }}</strong>
+          <small>{{ f.size }} bayt · {{ f.last_modified }}</small>
+        </div>
+        <div class="file-actions">
+          <a class="btn btn-secondary btn-sm" href="/api/files/download/{{ f.key }}">İndir</a>
+          <button type="button" class="btn btn-danger btn-sm" onclick="deleteFile('{{ f.key }}')">Sil</button>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="muted">Bu göreve henüz dosya eklenmemiş.</p>
+    {% endif %}
+
+    <hr class="divider">
+
+    <h2>Ekip Yorumları ({{ task.comments|length }})</h2>
+    <div class="comments">
+      {% for c in task.comments %}
+      <div class="comment">
+        <div class="comment-head">
+          <strong>{{ c.author }}</strong>
+          <small>{{ c.created_at }}</small>
+        </div>
+        <p>{{ c.text }}</p>
+      </div>
+      {% else %}
+      <p class="muted">Henüz yorum yapılmamış.</p>
+      {% endfor %}
+    </div>
+
+    <form class="comment-form" onsubmit="addComment(event, '{{ task.id }}')">
+      <div class="form-row">
+        <select name="author" aria-label="Yazar">
+          {% for m in team_members %}<option value="{{ m }}">{{ m }}</option>{% endfor %}
+        </select>
+        <input type="text" name="text" required minlength="2" maxlength="1000" placeholder="Güncelleme veya inceleme notu ekle…">
+        <button type="submit" class="btn btn-primary">Gönder</button>
+      </div>
+    </form>
+  </div>
+
+  <aside class="detail-side card">
+    <h3>Görev Özellikleri</h3>
+    <form onsubmit="updateTaskDetails(event, '{{ task.id }}')">
+      <label>
+        Durum
+        <select name="status">
+          {% for sk, sl in status_meta %}
+          <option value="{{ sk }}" {% if task.status == sk %}selected{% endif %}>{{ sl }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>
+        Öncelik
+        <select name="priority">
+          {% for pk, pl in priority_meta %}
+          <option value="{{ pk }}" {% if task.priority == pk %}selected{% endif %}>{{ pl }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>
+        Proje
+        <select name="project">
+          {% for p in projects %}
+          <option value="{{ p }}" {% if task.project == p %}selected{% endif %}>{{ p }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>
+        Sorumlu
+        <select name="assignee">
+          {% for m in team_members %}
+          <option value="{{ m }}" {% if task.assignee == m %}selected{% endif %}>{{ m }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>
+        Hedef Tarih
+        <input type="date" name="due_date" value="{{ task.due_date }}">
+      </label>
+      <button type="submit" class="btn btn-primary full">Değişiklikleri Kaydet</button>
+    </form>
+
+    <div class="meta-box">
+      <div><span>Depolama:</span> <code>{{ cloud.tasks_backend }}</code></div>
+      <div><span>Oluşturulma:</span> <small>{{ task.created_at }}</small></div>
+      <div><span>Güncelleme:</span> <small>{{ task.updated_at }}</small></div>
+    </div>
+
+    <button type="button" class="btn btn-danger full" onclick="deleteTask('{{ task.id }}')">Görevi Sil</button>
+  </aside>
+</section>
+{% endblock %}

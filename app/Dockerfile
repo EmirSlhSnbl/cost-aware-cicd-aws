@@ -19,7 +19,7 @@ RUN useradd --create-home --uid 10001 appuser
 WORKDIR /app
 
 COPY --from=builder /install /usr/local
-COPY main.py shop.py admin.py ./
+COPY main.py saas.py storage.py admin.py ./
 COPY templates ./templates
 COPY static ./static
 COPY data ./data

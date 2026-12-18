@@ -58,3 +58,9 @@ variable "target_group_arn" {
   type        = string
   default     = null
 }
+
+variable "task_role_arn" {
+  description = "Calisan uygulama konteynerinin kullanacagi en az yetkili IAM rolu."
+  type        = string
+  default     = null
+}

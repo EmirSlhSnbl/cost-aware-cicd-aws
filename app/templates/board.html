@@ -1,0 +1,175 @@
+{% extends "base.html" %}
+{% block title %}Kanban Panosu · SprintFlow{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>Sprint Panosu</h1>
+    <p class="subtitle">Gerçek zamanlı ekip görev takibi, DynamoDB kalıcılığı ve S3 belge yönetimi.</p>
+  </div>
+  <div class="head-actions">
+    <button type="button" class="btn btn-secondary" onclick="exportReport('csv')">CSV Raporu S3'e Arşivle</button>
+    <button type="button" class="btn btn-primary" onclick="openTaskModal()">+ Yeni Görev</button>
+  </div>
+</section>
+
+<section class="kpi-grid">
+  <div class="kpi-card">
+    <span class="kpi-label">Toplam Görev</span>
+    <strong class="kpi-value">{{ stats.total_tasks }}</strong>
+    <span class="kpi-meta">{{ stats.by_status.todo }} yapılacak · {{ stats.by_status.review }} incelemede</span>
+  </div>
+  <div class="kpi-card">
+    <span class="kpi-label">Devam Eden</span>
+    <strong class="kpi-value accent-indigo">{{ stats.in_progress_tasks }}</strong>
+    <span class="kpi-meta">Aktif sprint iş yükü</span>
+  </div>
+  <div class="kpi-card">
+    <span class="kpi-label">Tamamlanma</span>
+    <strong class="kpi-value accent-emerald">%{{ '%.0f'|format(stats.completion_percent) }}</strong>
+    <span class="kpi-meta">{{ stats.done_tasks }} / {{ stats.total_tasks }} görev tamamlandı</span>
+  </div>
+  <div class="kpi-card">
+    <span class="kpi-label">S3 Dosya &amp; Rapor</span>
+    <strong class="kpi-value accent-amber">{{ stats.total_files }}</strong>
+    <span class="kpi-meta">Depo: <code>{{ cloud.files_backend }}</code></span>
+  </div>
+</section>
+
+<form class="filter-bar" method="get" action="/">
+  <input type="search" name="q" value="{{ query }}" placeholder="Görev, ID (SF-101) veya etiket ara…">
+  <select name="project" aria-label="Proje filtresi">
+    <option value="">Tüm Projeler</option>
+    {% for p in projects %}
+    <option value="{{ p }}" {% if active_project == p %}selected{% endif %}>{{ p }}</option>
+    {% endfor %}
+  </select>
+  <select name="priority" aria-label="Öncelik filtresi">
+    <option value="">Tüm Öncelikler</option>
+    {% for key, label in priority_meta %}
+    <option value="{{ key }}" {% if active_priority == key %}selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <select name="assignee" aria-label="Sorumlu filtresi">
+    <option value="">Tüm Ekip</option>
+    {% for m in team_members %}
+    <option value="{{ m }}" {% if active_assignee == m %}selected{% endif %}>{{ m }}</option>
+    {% endfor %}
+  </select>
+  <button type="submit" class="btn btn-secondary">Filtrele</button>
+  {% if query or active_project or active_priority or active_assignee %}
+  <a href="/" class="btn btn-ghost">Temizle</a>
+  {% endif %}
+</form>
+
+<section class="kanban-grid">
+  {% for status_key, status_label in status_meta %}
+  {% set col_tasks = columns[status_key] %}
+  <div class="kanban-col col-{{ status_key }}">
+    <div class="col-head">
+      <h2>{{ status_label }}</h2>
+      <span class="col-count">{{ col_tasks|length }}</span>
+    </div>
+    <div class="col-body">
+      {% for task in col_tasks %}
+      <article class="task-card">
+        <div class="task-top">
+          <a class="task-id" href="/gorev/{{ task.id }}">{{ task.id }}</a>
+          <span class="prio prio-{{ task.priority }}">{{ priority_labels.get(task.priority, task.priority) }}</span>
+        </div>
+        <h3 class="task-title"><a href="/gorev/{{ task.id }}">{{ task.title }}</a></h3>
+        <div class="task-project">{{ task.project }}</div>
+        {% if task.tags %}
+        <div class="tag-row">
+          {% for tag in task.tags %}<span class="tag">#{{ tag }}</span>{% endfor %}
+        </div>
+        {% endif %}
+        <div class="task-foot">
+          <span class="assignee">{{ task.assignee }}</span>
+          <span class="meta-right">
+            {% if task.due_date %}<span>{{ task.due_date }}</span>{% endif %}
+            {% if task.comments %}<span>💬 {{ task.comments|length }}</span>{% endif %}
+          </span>
+        </div>
+        <div class="quick-move">
+          <select aria-label="Durumu değiştir" onchange="moveTask('{{ task.id }}', this.value)">
+            {% for sk, sl in status_meta %}
+            <option value="{{ sk }}" {% if task.status == sk %}selected{% endif %}>{{ sl }}</option>
+            {% endfor %}
+          </select>
+          <a class="detail-link" href="/gorev/{{ task.id }}">Detay →</a>
+        </div>
+      </article>
+      {% else %}
+      <div class="empty-col">Bu sütunda görev yok.</div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endfor %}
+</section>
+
+<div id="task-modal" class="modal" hidden aria-modal="true" role="dialog">
+  <div class="modal-backdrop" onclick="closeTaskModal()"></div>
+  <div class="modal-card">
+    <div class="modal-head">
+      <h2>Yeni Görev Oluştur</h2>
+      <button type="button" class="close-btn" onclick="closeTaskModal()" aria-label="Kapat">×</button>
+    </div>
+    <form id="new-task-form" onsubmit="createTask(event)">
+      <label>
+        Başlık *
+        <input type="text" name="title" required minlength="3" maxlength="140" placeholder="Örn: CloudWatch maliyet alarm eşiği güncellemesi">
+      </label>
+      <label>
+        Açıklama
+        <textarea name="description" rows="3" maxlength="2000" placeholder="Görev kapsamı, kabul kriterleri veya teknik notlar…"></textarea>
+      </label>
+      <div class="form-row">
+        <label>
+          Proje
+          <select name="project">
+            {% for p in projects %}<option value="{{ p }}">{{ p }}</option>{% endfor %}
+          </select>
+        </label>
+        <label>
+          Sorumlu
+          <select name="assignee">
+            {% for m in team_members %}<option value="{{ m }}">{{ m }}</option>{% endfor %}
+          </select>
+        </label>
+      </div>
+      <div class="form-row">
+        <label>
+          Öncelik
+          <select name="priority">
+            {% for key, label in priority_meta %}
+            <option value="{{ key }}" {% if key == 'medium' %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>
+          Durum
+          <select name="status">
+            {% for key, label in status_meta %}
+            <option value="{{ key }}">{{ label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+      </div>
+      <div class="form-row">
+        <label>
+          Hedef Tarih
+          <input type="date" name="due_date">
+        </label>
+        <label>
+          Etiketler (virgülle)
+          <input type="text" name="tags" placeholder="aws, finops, sprint">
+        </label>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" onclick="closeTaskModal()">İptal</button>
+        <button type="submit" class="btn btn-primary">Kaydet</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

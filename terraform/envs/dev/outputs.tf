@@ -24,3 +24,7 @@ output "rds_endpoint" {
 output "assets_bucket" {
   value = try(module.storage[0].assets_bucket, null)
 }
+
+output "orders_table" {
+  value = try(module.storage[0].orders_table, null)
+}
