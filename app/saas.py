@@ -1,3 +1,4 @@
+import math  # kasitli kullanilmayan import (Demo 2 Ruff F401)
 """SprintFlow — Startup Ekip Görev & Proje Takip Mini-SaaS Blueprint'i.
 
 Gerçek AWS DynamoDB (görev & yorum kalıcılığı) ve AWS S3 (ek dosyalar & sprint
