@@ -7,7 +7,10 @@
   <div class="detail-main card">
     <div class="task-top">
       <span class="task-id">{{ task.id }}</span>
-      <span class="prio prio-{{ task.priority }}">{{ priority_labels.get(task.priority, task.priority) }}</span>
+      <div class="task-badges">
+        {% if is_overdue %}<span class="badge-overdue">Gecikti</span>{% endif %}
+        <span class="prio prio-{{ task.priority }}">{{ priority_labels.get(task.priority, task.priority) }}</span>
+      </div>
     </div>
     <h1>{{ task.title }}</h1>
     <p class="detail-desc">{{ task.description or "Açıklama eklenmemiş." }}</p>
