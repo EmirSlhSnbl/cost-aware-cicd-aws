@@ -88,6 +88,21 @@ def inject_globals() -> dict[str, Any]:
     }
 
 
+def is_task_overdue(task: dict[str, Any], today: dt.date | None = None) -> bool:
+    """Tamamlanmamış ve hedef tarihi bugünden eski olan görevleri tespit eder."""
+    if task.get("status") == "done":
+        return False
+    raw = str(task.get("due_date") or "").strip()
+    if not raw:
+        return False
+    try:
+        due = dt.date.fromisoformat(raw[:10])
+    except ValueError:
+        return False
+    ref = today or dt.datetime.now(dt.timezone.utc).date()
+    return due < ref
+
+
 def _filter_tasks(
     tasks: list[dict[str, Any]],
     *,
@@ -96,6 +111,7 @@ def _filter_tasks(
     priority: str = "",
     assignee: str = "",
     query: str = "",
+    overdue_only: bool = False,
 ) -> list[dict[str, Any]]:
     result = tasks
     if project:
@@ -116,6 +132,8 @@ def _filter_tasks(
             or q in str(t.get("id", "")).lower()
             or any(q in str(tag).lower() for tag in t.get("tags", []))
         ]
+    if overdue_only:
+        result = [t for t in result if is_task_overdue(t)]
     return result
 
 
@@ -127,11 +145,14 @@ def _compute_stats(
     by_project: dict[str, int] = {}
     proj_acc: dict[str, dict[str, int]] = {}
     team_acc: dict[str, dict[str, int]] = {}
+    overdue = 0
     for t in tasks:
         st = t.get("status", "todo")
         pr = t.get("priority", "medium")
         proj = t.get("project", "Diğer")
         member = t.get("assignee", "Atanmamış")
+        if is_task_overdue(t):
+            overdue += 1
         if st in by_status:
             by_status[st] += 1
         if pr in by_priority:
@@ -168,6 +189,7 @@ def _compute_stats(
         "done_tasks": done,
         "in_progress_tasks": by_status["in_progress"],
         "urgent_tasks": by_priority["urgent"],
+        "overdue_tasks": overdue,
         "completion_percent": completion,
         "total_files": len(files),
         "by_status": by_status,
@@ -204,6 +226,7 @@ def board():
     priority = request.args.get("priority", "").strip()
     assignee = request.args.get("assignee", "").strip()
     q = request.args.get("q", "").strip()
+    overdue_only = request.args.get("overdue", "").strip().lower() in ("1", "true", "yes")
 
     filtered = _filter_tasks(
         all_tasks,
@@ -211,7 +234,9 @@ def board():
         priority=priority,
         assignee=assignee,
         query=q,
+        overdue_only=overdue_only,
     )
+    overdue_ids = {t["id"] for t in filtered if is_task_overdue(t)}
     columns = {k: [] for k, _ in STATUS_META}
     for task in filtered:
         col = task.get("status", "todo")
@@ -225,6 +250,8 @@ def board():
         active_priority=priority,
         active_assignee=assignee,
         query=q,
+        overdue_only=overdue_only,
+        overdue_ids=overdue_ids,
         filtered_count=len(filtered),
     )
 
@@ -239,6 +266,7 @@ def task_detail(task_id: str):
         "task_detail.html",
         task=task,
         attachments=attachments,
+        is_overdue=is_task_overdue(task),
     )
 
 
@@ -275,6 +303,7 @@ def architecture():
 @bp.get("/api/tasks")
 def api_list_tasks():
     tasks = get_task_store().list_tasks()
+    overdue_only = request.args.get("overdue", "").strip().lower() in ("1", "true", "yes")
     filtered = _filter_tasks(
         tasks,
         project=request.args.get("project", "").strip(),
@@ -282,6 +311,7 @@ def api_list_tasks():
         priority=request.args.get("priority", "").strip(),
         assignee=request.args.get("assignee", "").strip(),
         query=request.args.get("q", "").strip(),
+        overdue_only=overdue_only,
     )
     return jsonify(filtered)
 

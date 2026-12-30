@@ -1,8 +1,10 @@
+import datetime as dt
 import io
 
 import pytest
 
 import main
+import saas
 import storage
 
 
@@ -190,3 +192,55 @@ def test_api_report_export_and_stats(client):
     assert stats["backend"]["tasks_backend"] == "memory"
     assert len(stats["project_progress"]) >= 3
     assert len(stats["team_workload"]) >= 3
+    assert "overdue_tasks" in stats
+
+
+def test_overdue_detection_and_filters(client):
+    ref = dt.date(2026, 12, 30)
+    assert saas.is_task_overdue({"status": "todo", "due_date": "2026-12-20"}, today=ref) is True
+    assert saas.is_task_overdue({"status": "done", "due_date": "2026-12-20"}, today=ref) is False
+    assert saas.is_task_overdue({"status": "todo", "due_date": "2027-01-10"}, today=ref) is False
+    assert saas.is_task_overdue({"status": "todo", "due_date": ""}, today=ref) is False
+    assert saas.is_task_overdue({"status": "todo", "due_date": "gecersiz"}, today=ref) is False
+
+    # Açık ve geçmiş tarihli yeni görev + gelecek tarihli görev oluştur
+    past_resp = client.post(
+        "/api/tasks",
+        json={
+            "title": "Geciken görev doğrulama",
+            "status": "in_progress",
+            "priority": "high",
+            "due_date": "2020-01-01",
+        },
+    )
+    assert past_resp.status_code == 201
+    past_id = past_resp.get_json()["id"]
+
+    future_resp = client.post(
+        "/api/tasks",
+        json={
+            "title": "Gelecek dönem görevi",
+            "status": "todo",
+            "priority": "low",
+            "due_date": "2099-01-01",
+        },
+    )
+    assert future_resp.status_code == 201
+    future_id = future_resp.get_json()["id"]
+
+    overdue_list = client.get("/api/tasks?overdue=1").get_json()
+    overdue_ids = {t["id"] for t in overdue_list}
+    assert past_id in overdue_ids
+    assert future_id not in overdue_ids
+
+    stats = client.get("/api/stats").get_json()
+    assert stats["overdue_tasks"] == len(overdue_list)
+
+    board_html = client.get("/?overdue=1").get_data(as_text=True)
+    assert "Sprint Panosu · Canlı v2.5" in board_html
+    assert past_id in board_html
+    assert future_id not in board_html
+    assert "Gecikti" in board_html
+
+    detail_html = client.get(f"/gorev/{past_id}").get_data(as_text=True)
+    assert "Gecikti" in detail_html

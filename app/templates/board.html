@@ -3,7 +3,7 @@
 {% block content %}
 <section class="page-head">
   <div>
-    <h1>Sprint Panosu · Canlı v2.4</h1>
+    <h1>Sprint Panosu · Canlı v2.5</h1>
     <p class="subtitle">Gerçek zamanlı ekip görev takibi, DynamoDB kalıcılığı ve S3 belge yönetimi.</p>
   </div>
   <div class="head-actions">
@@ -21,7 +21,7 @@
   <div class="kpi-card">
     <span class="kpi-label">Devam Eden</span>
     <strong class="kpi-value accent-indigo">{{ stats.in_progress_tasks }}</strong>
-    <span class="kpi-meta">Aktif sprint iş yükü</span>
+    <span class="kpi-meta">{% if stats.overdue_tasks %}<span class="text-danger">{{ stats.overdue_tasks }} geciken görev</span>{% else %}Aktif sprint iş yükü{% endif %}</span>
   </div>
   <div class="kpi-card">
     <span class="kpi-label">Tamamlanma</span>
@@ -68,8 +68,12 @@
     <option value="{{ m }}" {% if active_assignee == m %}selected{% endif %}>{{ m }}</option>
     {% endfor %}
   </select>
+  <label class="overdue-toggle">
+    <input type="checkbox" name="overdue" value="1" {% if overdue_only %}checked{% endif %}>
+    <span>Sadece Gecikenler</span>
+  </label>
   <button type="submit" class="btn btn-secondary">Filtrele</button>
-  {% if query or active_project or active_priority or active_assignee %}
+  {% if query or active_project or active_priority or active_assignee or overdue_only %}
   <a href="/" class="btn btn-ghost">Temizle</a>
   {% endif %}
 </form>
@@ -99,7 +103,7 @@
         <div class="task-foot">
           <span class="assignee">{{ task.assignee }}</span>
           <span class="meta-right">
-            {% if task.due_date %}<span>{{ task.due_date }}</span>{% endif %}
+            {% if task.due_date %}<span class="{% if task.id in overdue_ids %}badge-overdue{% endif %}">{% if task.id in overdue_ids %}Gecikti · {% endif %}{{ task.due_date }}</span>{% endif %}
             {% if task.comments %}<span>💬 {{ task.comments|length }}</span>{% endif %}
           </span>
         </div>
